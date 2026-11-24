@@ -44,6 +44,16 @@ status=0
 
 echo "Stahl $version ($build) for $bundle, team $team"
 
+# App Store Connect takes uploads built with the iOS 27 SDK (Xcode 27) or later (ITMS-90725).
+min_sdk=27
+sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+if [ "${sdk%%.*}" -lt "$min_sdk" ]; then
+  echo "the iOS SDK is $sdk, from $(xcode-select -p); App Store Connect needs $min_sdk or later." >&2
+  echo "Select Xcode $min_sdk or later with xcode-select, or DEVELOPER_DIR." >&2
+  exit 1
+fi
+echo "iOS SDK $sdk"
+
 # A profile file (STAHL_PROFILE_FILE) is installed where Xcode looks, under its UUID.
 if [ -n "${STAHL_PROFILE_FILE:-}" ]; then
   uuid=$(security cms -D -i "$STAHL_PROFILE_FILE" | plutil -extract UUID raw -o - -)
