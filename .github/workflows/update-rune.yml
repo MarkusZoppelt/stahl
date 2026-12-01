@@ -16,6 +16,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     steps:
       - uses: actions/checkout@v7
 
@@ -37,6 +38,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Create pull request
+        id: pr
         uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -50,3 +52,11 @@ jobs:
             screens before merging.
 
             ${{ steps.rune.outputs.summary }}
+
+      # A pull request opened with GITHUB_TOKEN starts no workflows, so it would wait without checks.
+      # A dispatched run is the exception: CI runs on the branch, and its checks show on the PR.
+      - name: Run CI on the pull request
+        if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref deps/rune
