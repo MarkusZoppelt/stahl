@@ -2161,8 +2161,11 @@ fn a_failed_check_at_startup_is_silent_and_a_requested_one_says_so() {
     assert_eq!(app.rt.state.positions.len(), 5, "and the app works");
 
     app.rt.state.check_for_updates(false);
+    app.rt.state.settle();
+    // Read the toast as it lands, before a slow machine can outlast it drawing frames.
+    let toast = app.rt.state.toast.as_ref().map(|toast| toast.0.clone());
+    assert!(toast.is_some_and(|toast| toast.contains("Couldn't check for updates")));
     app.settle();
-    assert!(app.has_text("Couldn't check for updates"));
     assert!(!app.exists("update-banner"));
     assert!(app.rt.state.error.is_none());
 }
@@ -2177,8 +2180,11 @@ fn being_up_to_date_is_only_mentioned_when_asked() {
     assert!(app.rt.state.toast.is_none());
 
     app.rt.state.check_for_updates(false);
+    app.rt.state.settle();
+    // Read the toast as it lands, before a slow machine can outlast it drawing frames.
+    let toast = app.rt.state.toast.as_ref().map(|toast| toast.0.clone());
+    assert_eq!(toast, Some(format!("You're up to date ({current})")));
     app.settle();
-    assert!(app.has_text(&format!("You're up to date ({current})")));
 }
 
 #[test]
@@ -5275,14 +5281,17 @@ fn an_undo_after_an_unrelated_edit_does_nothing_and_loses_nothing() {
 
     app.click_label("Undo");
     app.rt.state.settle();
+    // Read the toast as it lands: it lasts 2.6 s of real time, and a slow machine can spend that
+    // drawing the frames after it.
+    let toast = app.rt.state.toast.as_ref().map(|toast| toast.0.clone());
+    assert!(
+        toast.is_some_and(|toast| toast.contains("can't be undone")),
+        "it says why instead of reverting"
+    );
     app.settle();
     assert!(
         app.rt.state.intake_undo.is_empty(),
         "the stale undo is dropped"
-    );
-    assert!(
-        app.has_text("can't be undone"),
-        "it says why instead of reverting"
     );
     assert!(app.rt.state.dirty);
     assert_eq!(counts(&app), edited, "the edit and the import both stay");
