@@ -721,7 +721,7 @@ fn page_heading(s: &State, t: &Theme) -> El {
 
 /// Whether the details pane leaves the Holdings table enough room. It goes by the pane's usual
 /// width, so that dragging the pane wider can't swap the layout under the pointer.
-fn pane_fits(s: &State, cx: &Cx<State>) -> bool {
+pub(super) fn pane_fits(s: &State, cx: &Cx<State>) -> bool {
     cx.layout_size("window").is_none_or(|[width, _]| {
         width - s.sidebar.shown_width() - s.inspector.default_width()
             >= portfolio::TABLE_BESIDE_PANE

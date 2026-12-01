@@ -208,12 +208,17 @@ impl Harness {
         self.settle();
     }
 
+    /// Whether some element shows `wanted`, as read: Rune wraps runs such as "What's" or a URL in
+    /// invisible bidi isolates (U+2066 to U+2069), and those aren't part of what's on screen.
     fn has_text(&self, wanted: &str) -> bool {
         self.rt.elements().iter().any(|element| {
-            element
-                .text
-                .as_deref()
-                .is_some_and(|text| text.contains(wanted))
+            element.text.as_deref().is_some_and(|text| {
+                let shown: String = text
+                    .chars()
+                    .filter(|c| !matches!(c, '\u{2066}'..='\u{2069}'))
+                    .collect();
+                shown.contains(wanted)
+            })
         })
     }
 }

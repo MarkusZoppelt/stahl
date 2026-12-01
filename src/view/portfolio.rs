@@ -637,6 +637,8 @@ struct RowFace<'a> {
     progress: f32,
     first: bool,
     last: bool,
+    /// Whether the details pane fits beside the table. If not, a press puts them in its place.
+    pane_fits: bool,
 }
 
 fn holding_row(s: &State, position: &PositionDto, face: RowFace<'_>, t: &Theme) -> El {
@@ -647,6 +649,7 @@ fn holding_row(s: &State, position: &PositionDto, face: RowFace<'_>, t: &Theme) 
         progress,
         first,
         last,
+        pane_fits,
     } = face;
     let k = &t.kit;
     let id = position.id;
@@ -703,7 +706,15 @@ fn holding_row(s: &State, position: &PositionDto, face: RowFace<'_>, t: &Theme) 
         .press_scale(0.995)
         // The first stop in the table when Tab comes back to it, and where its arrows start.
         .focus_selected(selected)
-        .on_press(move |s: &mut State| s.select_position(id))
+        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            s.select_position(id);
+            // Where the details take the table's place, this row is about to go. Let go of its
+            // focus rather than have it land on some other control, so the arrows keep moving
+            // through the holdings (`holdings_key`).
+            if !pane_fits && s.selected == Some(id) {
+                tx.blur();
+            }
+        })
         .on_key(
             move |s: &mut State, event: &KeyEvent, _: &mut Tx| match &event.key {
                 Key::Enter if plain(event) => {
@@ -1066,6 +1077,7 @@ pub fn holdings(s: &State, t: &Theme, cx: &Cx<State>) -> El {
     }
     let rows = holding_rows(s);
     let end = rows.len().saturating_sub(1);
+    let pane_fits = super::pane_fits(s, cx);
     let width = cx.layout_size("main").map_or(f32::MAX, |[width, _]| width);
     let has_lines = !s.in_past()
         && s.history
@@ -1266,6 +1278,7 @@ pub fn holdings(s: &State, t: &Theme, cx: &Cx<State>) -> El {
                                     progress: s.draw_progress(cx.is_reduced_motion()),
                                     first: index == 0,
                                     last: index == end,
+                                    pane_fits,
                                 },
                                 t,
                             );
