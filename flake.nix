@@ -66,20 +66,41 @@
             || pkgs.lib.hasInfix "/tests/intake" path;
         };
 
-        # rune-fx reads Rune's shaders from its sibling crate (`../../rune/src/*.wgsl`), but crane
-        # vendors each crate of a git checkout on its own. Put Rune's `src` where rune-fx looks.
+        # Rune's crates read files from their siblings by relative path (`../../rune/src/*.wgsl`,
+        # `../../../rune/assets/*.ttf`), but crane vendors each crate of a git checkout on its own,
+        # as `<name>-<version>`. So in Rune's checkout, give every crate's files a second home under
+        # its bare name, without the manifest, where those paths look.
         cargoVendorDir = let
-          vendored = craneLib.vendorCargoDeps {inherit src;};
+          vendored = craneLib.vendorCargoDeps {
+            inherit src;
+            # Rune keeps patched copies of published crates in `vendor/`, each with the
+            # `Cargo.toml.orig` its package shipped. `cargo package`, which crane uses to list a
+            # crate's files, refuses that reserved name in a source, and nothing reads it.
+            overrideVendorGitCheckout = _: drv:
+              drv.overrideAttrs (old: {
+                preInstall =
+                  (old.preInstall or "")
+                  + ''
+                    find . -name Cargo.toml.orig -delete
+                  '';
+              });
+          };
         in
           pkgs.runCommand "vendor-cargo-deps-rune-shaders" {} ''
             cp -rL ${vendored} $out
             chmod -R u+w $out
             substituteInPlace $out/config.toml --replace-quiet ${vendored} $out
-            for fx in $out/*/rune-fx-*; do
-              checkout=$(dirname "$fx")
-              rune=$(find "$checkout" -maxdepth 1 -type d -name 'rune-[0-9]*' | head -n 1)
-              mkdir -p "$checkout/rune"
-              cp -r "$rune/src" "$checkout/rune/src"
+            for rune in $out/*/rune-[0-9]*; do
+              checkout=$(dirname "$rune")
+              for crate in "$checkout"/*-[0-9]*; do
+                name=$(basename "$crate")
+                name=''${name%-[0-9]*}
+                [ -e "$checkout/$name" ] && continue
+                mkdir "$checkout/$name"
+                find "$crate" -mindepth 1 -maxdepth 1 \
+                  ! -name Cargo.toml ! -name .cargo-checksum.json \
+                  -exec cp -r {} "$checkout/$name/" \;
+              done
             done
           '';
 
