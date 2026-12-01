@@ -608,9 +608,9 @@ $$("[data-copy]").forEach((el) => el.addEventListener("click", () => copyText(el
 /* Downloads: show the visitor's own platform first. */
 
 const PLATFORMS = {
-  mac: { label: "Download for macOS", small: "Version 0.5.0 for Apple silicon", href: "https://github.com/MarkusZoppelt/stahl/releases/latest/download/stahl-capital-macos-arm64.dmg" },
-  linux: { label: "Download for Linux", small: "Version 0.5.0, .deb for x64", href: "https://github.com/MarkusZoppelt/stahl/releases/download/v0.5.0/stahl_0.5.0_amd64.deb" },
-  windows: { label: "Download for Windows", small: "Version 0.5.0 for x64", href: "https://github.com/MarkusZoppelt/stahl/releases/latest/download/stahl-capital-windows-x64.zip" },
+  mac: { label: "Download for macOS", small: "Version 0.6.0 for Apple silicon", href: "https://github.com/MarkusZoppelt/stahl/releases/latest/download/stahl-capital-macos-arm64.dmg" },
+  linux: { label: "Download for Linux", small: "Version 0.6.0, .deb for x64", href: "https://github.com/MarkusZoppelt/stahl/releases/download/v0.6.0/stahl_0.6.0_amd64.deb" },
+  windows: { label: "Download for Windows", small: "Version 0.6.0 for x64", href: "https://github.com/MarkusZoppelt/stahl/releases/latest/download/stahl-capital-windows-x64.zip" },
   ios: { label: "Join the beta on TestFlight", small: "A beta for iPhone and iPad", href: "https://testflight.apple.com/join/CHy1x1Bc" },
 };
 const agent = `${navigator.platform} ${navigator.userAgent}`;
