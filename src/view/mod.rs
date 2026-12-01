@@ -14,7 +14,9 @@ use rune_kit::{
 use crate::{
     icons,
     state::{Page, State, file_name},
-    theme::{PAGE_TITLE, STATEMENT, STATEMENT_COMPACT, Theme, WORDMARK},
+    theme::{
+        ADDRESSEE, ADDRESSEE_COMPACT, PAGE_TITLE, STATEMENT, STATEMENT_COMPACT, Theme, WORDMARK,
+    },
 };
 
 pub mod answer;
@@ -292,11 +294,22 @@ fn welcome(s: &State, t: &Theme) -> El {
                 .gap(10.0)
                 .transition(Transition::none())
                 .child(
-            text("Stahl Capital has one client.")
+            text("Stahl Capital has one\u{a0}client.")
                 .font(if compact { STATEMENT_COMPACT } else { STATEMENT })
                 .color(k.c.text_base)
                 .wrap()
                 .align(Align::Center),
+        )
+        .child(
+            // The one client, set larger than the sentence that names them and lit like the
+            // total: the steel catches the room's light.
+            el().child(
+                text("You.")
+                    .font(if compact { ADDRESSEE_COMPACT } else { ADDRESSEE })
+                    .color(k.c.text_base),
+            )
+            .children(s.shaders.then(|| crate::fx::sheen(1.0, 0.0)))
+            .mb(6.0),
         )
         .child(
             col().w_full().max_w(620.0).items_center().mb(26.0).child(

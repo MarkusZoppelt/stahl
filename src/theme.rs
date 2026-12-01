@@ -44,6 +44,16 @@ pub const STATEMENT: TextStyle = TextStyle::new(46.0, 340.0)
     .family(SERIF)
     .lh(52.0)
     .tracking(-0.9);
+/// The one client the welcome screen's sentence names: "You.", on a line of its own under it.
+pub const ADDRESSEE: TextStyle = TextStyle::new(104.0, 360.0)
+    .family(SERIF)
+    .lh(108.0)
+    .tracking(-2.6);
+/// [`ADDRESSEE`] on a phone.
+pub const ADDRESSEE_COMPACT: TextStyle = TextStyle::new(72.0, 360.0)
+    .family(SERIF)
+    .lh(76.0)
+    .tracking(-1.8);
 /// The Overview's sentences about what changed since the owner last looked.
 pub const LEDE: TextStyle = TextStyle::new(26.0, 360.0)
     .family(SERIF)
