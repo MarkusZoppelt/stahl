@@ -10,8 +10,8 @@ crate-type = ["staticlib"]
 
 [dependencies]
 portfolio_rs = "0.10.1"
-rune = { git = "https://github.com/anomalyco/rune", rev = "2bdfae16568782a56cb93818944d05b93546bce5" }
-rune-fx = { git = "https://github.com/anomalyco/rune", rev = "2bdfae16568782a56cb93818944d05b93546bce5" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+rune-fx = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
 stahl = { path = "../.." }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 # `stahl`'s compositor builds its shader door with Rune's own wgpu, at the same version.
@@ -23,3 +23,16 @@ wgpu = { version = "30", default-features = false, features = ["std", "parking_l
 [profile.release]
 lto = true
 codegen-units = 1
+
+# BEGIN Rune's patches: written by scripts/update-rune.sh, don't edit by hand.
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+# END Rune's patches.

@@ -17,10 +17,10 @@ short_description = "Your local-first portfolio, on your own machine."
 
 [dependencies]
 chrono = "0.4"
-rune = { git = "https://github.com/anomalyco/rune", rev = "2bdfae16568782a56cb93818944d05b93546bce5", features = ["native-file-dialog"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "2bdfae16568782a56cb93818944d05b93546bce5", features = ["markdown"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e", features = ["native-file-dialog"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e", features = ["markdown"] }
 # Rune's effect layers (glow, glass, fills) drawn by the same compositor as the door.
-rune-fx = { git = "https://github.com/anomalyco/rune", rev = "2bdfae16568782a56cb93818944d05b93546bce5" }
+rune-fx = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
 portfolio_rs = "0.10.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -44,3 +44,16 @@ wgpu = { version = "30", default-features = false, features = ["vulkan", "dx12"]
 lto = true
 codegen-units = 1
 strip = true
+
+# BEGIN Rune's patches: written by scripts/update-rune.sh, don't edit by hand.
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "7ce33b94148c5d33fdee5faf5e0b7f2c2d12d20e" }
+# END Rune's patches.
