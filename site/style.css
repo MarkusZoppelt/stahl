@@ -137,6 +137,14 @@ kbd {
   -webkit-text-fill-color: transparent;
   padding-bottom: 0.06em;
 }
+.hero__you {
+  display: block;
+  margin-top: 0.04em;
+  font-size: 1.9em;
+  font-weight: 380;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+}
 .hero__lede { margin: 16px auto 0; max-width: 620px; font-size: clamp(16px, 1.45vw, 19px); line-height: 1.5; }
 .hero__actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 22px; }
 .hero__small { margin-top: 12px; color: var(--faint); font-size: 13px; }
@@ -713,6 +721,7 @@ dialog { color: inherit; }
 
 @media (max-height: 700px) and (min-width: 561px) {
   .hero__title { font-size: clamp(38px, 8svh, 60px); }
+  .hero__you { font-size: 1.45em; }
   .hero__lede { margin-top: 8px; font-size: 15px; }
   .hero__actions { margin-top: 12px; }
   .hero__small { margin-top: 7px; }
