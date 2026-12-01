@@ -49,6 +49,10 @@ Update it with `nix develop -c scripts/update-rune.sh [rev]`, which moves every 
 `ios/rust`) to one revision, the tip of Rune's `dev` by default, and refreshes both lockfiles. A
 weekly workflow (`.github/workflows/update-rune.yml`) runs it and opens a PR.
 
+Rune builds against patched copies of some crates, and Cargo doesn't inherit a dependency's
+`[patch.crates-io]`. So each manifest ends with a marked block of the same patches at Rune's `rev`,
+which the script rewrites from Rune's own `Cargo.toml`. Don't edit that block by hand.
+
 The shape of the app: one `State`, and views that are pure functions of it. Rune re-runs them when
 state changes, so a view must not do work or mutate anything.
 

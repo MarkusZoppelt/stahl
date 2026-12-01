@@ -25,10 +25,14 @@ jobs:
 
       - name: update Rune
         id: rune
+        # The script runs on its own first, so a failure fails here with its own error instead of
+        # leaving an unterminated summary in GITHUB_OUTPUT.
         run: |
+          scripts/update-rune.sh > "$RUNNER_TEMP/rune-summary"
+          cat "$RUNNER_TEMP/rune-summary"
           {
             echo 'summary<<EOF'
-            scripts/update-rune.sh
+            cat "$RUNNER_TEMP/rune-summary"
             echo EOF
           } >> "$GITHUB_OUTPUT"
 
