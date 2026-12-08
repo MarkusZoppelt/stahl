@@ -30,6 +30,8 @@ jobs:
     # on Xcode 26. ios/testflight.sh refuses an older SDK.
     runs-on: xcode-27
     timeout-minutes: 90
+    outputs:
+      uploaded: ${{ steps.secrets.outputs.go }}
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/ios/rust/target
     steps:
@@ -146,3 +148,60 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/profile.mobileprovision" \
             "$RUNNER_TEMP/distribution.p12" "$RUNNER_TEMP/distribution.cer"
+
+  # What to Test: the "TestFlight: ..." lines in the commit messages since the last build that got
+  # its notes. They are written for testers (AGENTS.md); nothing else from a commit is shown.
+  notes:
+    name: what to test
+    needs: testflight
+    if: needs.testflight.outputs.uploaded == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: collect the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh run list --workflow testflight.yml --branch main --status success --limit 1 \
+            --json headSha --jq '.[0].headSha // empty')
+          if ! git merge-base --is-ancestor "${last:-none}" HEAD; then
+            last=HEAD^
+          fi
+          git log --no-merges --format=%B "$last..HEAD" | tr -d '\r' |
+            sed -n 's/^TestFlight: */- /p' | awk '!seen[$0]++' > "$RUNNER_TEMP/notes.txt"
+          if [ ! -s "$RUNNER_TEMP/notes.txt" ]; then
+            echo "Small fixes and improvements." > "$RUNNER_TEMP/notes.txt"
+          fi
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/notes.txt"
+
+      - name: install asc
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/asc" \
+            https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.16.0/asc_7.16.0_linux_amd64
+          echo "04210ef539865c3eac0a2e48019b0654f4a78a251847b87ef3bc88d62bc4dace  $RUNNER_TEMP/asc" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/asc"
+
+      # A new build takes a few minutes to appear in App Store Connect. `create` also replaces notes.
+      - name: set the notes
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_KEY_P8 }}
+          DO_NOT_TRACK: "1"
+        run: |
+          for _ in $(seq 60); do
+            if "$RUNNER_TEMP/asc" builds test-notes create --app net.zoppelt.stahl --platform IOS \
+              --build-number "$GITHUB_RUN_NUMBER" --locale en-US --whats-new "$(cat "$RUNNER_TEMP/notes.txt")"; then
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::the build is on TestFlight, but its notes aren't set; re-run this job"
+          exit 1

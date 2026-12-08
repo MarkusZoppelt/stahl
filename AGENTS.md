@@ -123,6 +123,15 @@ app. What matters when you change the shared code:
 - `site/render-icons.sh` renders the app icon into `ios/Shell/Assets.xcassets` along with the others.
   Restore the other icons afterwards, because each render comes out a few pixels different.
 
+### TestFlight notes
+
+A commit that changes something an iPhone or iPad tester would notice has a `TestFlight:` line in its
+message, one sentence on one line. The workflow shows those lines, and nothing else, as What to Test.
+
+- Say what the tester can now do or see, in the app's own words:
+  `TestFlight: Scrolling past Sign no longer signs by accident.` No code, crate or file names, and no internals.
+- Leave it out for refactors, tests, CI, dependencies, and anything only the desktop shows.
+
 ## Landing page
 
 `site/` is the landing page: plain HTML, CSS and JavaScript with no build step, deployed by
