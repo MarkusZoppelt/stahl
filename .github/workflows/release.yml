@@ -5,12 +5,10 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
-  # Build the installers when something they depend on changes. Only a tag publishes anything.
+  # Build the installers when their packaging changes; CI compiles the rest. Only a tag publishes anything.
   pull_request:
     paths:
       - .github/workflows/release.yml
-      - Cargo.toml
-      - Cargo.lock
       - assets/icons/**
 
 permissions:
