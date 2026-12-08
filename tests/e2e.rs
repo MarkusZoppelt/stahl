@@ -15,7 +15,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use chrono::{Days, Local};
@@ -130,11 +130,22 @@ impl Harness {
     fn settle(&mut self) {
         self.rt.state.settle();
         for _ in 0..90 {
+            self.hold_toast();
             self.rt.frame(1.0 / 60.0);
         }
         self.rt.state.settle();
         for _ in 0..30 {
+            self.hold_toast();
             self.rt.frame(1.0 / 60.0);
+        }
+        self.hold_toast();
+    }
+
+    /// Keep the toast, and its Undo, until another replaces it. Toasts time out on the wall clock,
+    /// which a slow machine outlasts while it draws frames. One shown in the future never does.
+    fn hold_toast(&mut self) {
+        if let Some((_, shown)) = &mut self.rt.state.toast {
+            *shown = Instant::now() + Duration::from_secs(3600);
         }
     }
 
