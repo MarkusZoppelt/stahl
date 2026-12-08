@@ -103,8 +103,8 @@ repository secrets:
 
 A pull request always builds ad-hoc signed. A manual run signs and notarizes but publishes nothing.
 
-Every push to `main` also builds the iPhone and iPad app and uploads it to TestFlight
-(`.github/workflows/testflight.yml`), signed with the Apple Distribution certificate:
+A push to `main` that changes the app's code also builds it for iPhone and iPad and uploads it to
+TestFlight (`.github/workflows/testflight.yml`), signed with the Apple Distribution certificate:
 `DEVELOPER_ID_P12` and `DEVELOPER_ID_P12_PASSWORD` (the same private key), `DISTRIBUTION_CER`,
 `APPSTORE_PROFILE`, `APPLE_TEAM_ID` and the same API key. A missing one fails the run.
 

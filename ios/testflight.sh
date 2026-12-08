@@ -4,7 +4,7 @@
 #
 #   ios/testflight.sh [--upload] <team id> <build number>
 #
-# .github/workflows/testflight.yml runs it on every push to main, with the certificate and profile
+# .github/workflows/testflight.yml runs it on pushes to main that change the app, with the certificate and profile
 # in a throwaway keychain. On a Mac where they are installed it runs as is; without --upload it
 # stops at a signed .ipa in $EXPORT_PATH, which is how to check signing without sending a build.
 # Uploading needs an App Store Connect API key: ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH (the .p8).

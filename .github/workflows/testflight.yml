@@ -1,11 +1,20 @@
 name: TestFlight
 
-# Every push to main becomes a TestFlight build of the iPhone and iPad app (ios/testflight.sh).
+# A push to main that changes the iPhone and iPad app becomes a TestFlight build (ios/testflight.sh).
+# Anything else, like a dependency update, ships with the next one, or with a manual run.
 # The certificate, profile and API key live only in a keychain and files made for this job and
 # deleted after it. A fork without the secrets builds nothing and says so; here a missing secret fails the run.
 on:
   push:
     branches: [main]
+    # The app's code, and the files it's built from.
+    paths:
+      - src/**
+      - assets/fonts/**
+      - assets/door.png
+      - ios/Shell/**
+      - ios/rust/src/**
+      - ios/project.yml
   workflow_dispatch:
 
 concurrency:
