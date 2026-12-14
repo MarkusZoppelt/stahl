@@ -41,6 +41,16 @@ wgpu = { version = "30", default-features = false, features = ["metal"] }
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
 wgpu = { version = "30", default-features = false, features = ["vulkan", "dx12"] }
 
+# Panics and backtraces keep their file and line; nothing here steps through a debugger. Full
+# debug info, and the object files macOS keeps beside each incremental build (unpacked), grew
+# target/ by gigabytes a day; packed gathers what is left into one .dSYM per binary.
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "packed"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = true
 codegen-units = 1
