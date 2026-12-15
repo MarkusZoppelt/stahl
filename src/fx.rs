@@ -939,8 +939,9 @@ impl Compositor<State> for Gfx {
         // shader door, and `poll` commits it; this keeps the display link on until that frame.
         self.wake = !f.rt.state.shaders;
         f.rt.state.shaders = true;
-        let (t, reduced, pointer) = (f.rt.t, f.rt.reduced_motion, f.rt.pointer());
-        let window = [f.rt.viewport.0, f.rt.viewport.1];
+        let (t, reduced, pointer) = (f.rt.t, f.rt.reduced_motion(), f.rt.pointer());
+        let (vw, vh) = f.rt.viewport();
+        let window = [vw, vh];
         let day =
             f.rt.state
                 .summary
