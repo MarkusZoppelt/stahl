@@ -116,7 +116,7 @@ pub fn parse_failure(s: &State, t: &Theme) -> El {
                     )
                     .child(
                         Button::new("Open Another File…")
-                            .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask_for_file(tx))
+                            .on_press(|s: &mut State, tx: &mut Tx| s.ask_for_file(tx))
                             .build(k)
                             .key("open-other"),
                     ),
@@ -464,7 +464,7 @@ fn palette(s: &State, t: &Theme, layer: &mut Vec<El>) {
                 .radius(6.0)
                 .center_y()
                 .reveal_selected(index == selected)
-                .on_press_tx(move |s: &mut State, tx: &mut Tx| s.run_command(command.clone(), tx))
+                .on_press(move |s: &mut State, tx: &mut Tx| s.run_command(command.clone(), tx))
                 // One highlight, which slides from row to row.
                 .children((index == selected).then(|| {
                     el().key("palette-highlight")
@@ -853,7 +853,7 @@ fn new_workspace(s: &State, t: &Theme, layer: &mut Vec<El>) {
                 .child(col().grow(1.0).w(0.0).min_w(0.0).child(location))
                 .child(
                     Button::new("Choose…")
-                        .on_press_tx(|s: &mut State, tx: &mut Tx| s.choose_workspace_location(tx))
+                        .on_press(|s: &mut State, tx: &mut Tx| s.choose_workspace_location(tx))
                         .build(k)
                         .key("workspace-choose"),
                 ),
@@ -886,7 +886,7 @@ fn new_workspace(s: &State, t: &Theme, layer: &mut Vec<El>) {
                 .child(
                     Button::new("Open Existing…")
                         .variant(ButtonVariant::Ghost)
-                        .on_press_tx(|s: &mut State, tx: &mut Tx| {
+                        .on_press(|s: &mut State, tx: &mut Tx| {
                             s.new_workspace = None;
                             s.ask_for_workspace(tx);
                         })
@@ -1119,7 +1119,7 @@ fn confirmation(confirm: &Confirm, t: &Theme, layer: &mut Vec<El>) {
                 .child(
                     Button::new("Don't Save")
                         .variant(ButtonVariant::Danger)
-                        .on_press_tx(|_: &mut State, tx: &mut Tx| tx.quit())
+                        .on_press(|_: &mut State, tx: &mut Tx| tx.quit())
                         .build(k)
                         .key("quit-discard"),
                 )
