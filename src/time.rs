@@ -656,8 +656,9 @@ impl State {
             self.selected = None;
         }
         self.time.at = Some(index);
+        // The outlook is only drawn today, and is drawn up again on the way back: simulating it
+        // for every day a drag passes would drop frames.
         self.place_head();
-        self.refresh_outlook();
     }
 
     /// Move `steps` recorded days through time: negative is back. Stops at the first recorded
