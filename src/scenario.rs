@@ -117,31 +117,67 @@ fn percent_in(question: &str) -> Option<f64> {
         return Some(100.0);
     }
     let words: Vec<&str> = question
-        .split(|character: char| !character.is_alphanumeric() && character != '.')
+        .split(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '%' | '+' | '-'))
+        .map(|word| word.trim_end_matches(['.', '-']))
         .filter(|word| !word.is_empty())
         .collect();
-    let at = words.iter().position(|word| {
-        word.chars()
-            .next()
-            .is_some_and(|first| first.is_ascii_digit())
-    })?;
-    let number = words[at].parse::<f64>().ok()?;
-    if !number.is_finite() || number <= 0.0 {
-        return None;
-    }
-    let up = [
-        "rise", "rises", "rising", "gain", "gains", "grow", "grows", "up",
-    ];
-    let before = words[..at].join(" ");
-    let sign = if up
-        .iter()
-        .any(|word| before.split(' ').any(|each| each == *word))
-    {
-        1.0
-    } else {
-        -1.0
+    let number = |word: &str| {
+        word.trim_start_matches(['+', '-'])
+            .trim_end_matches('%')
+            .parse::<f64>()
+            .ok()
+            .filter(|number| number.is_finite() && *number > 0.0)
     };
-    Some(sign * number.min(100.0))
+    // A number said to be a percentage first. A bare one may be: "stocks fall 20", but not a
+    // year, or the 500 in a name.
+    let said = words.iter().enumerate().position(|(at, word)| {
+        number(word).is_some()
+            && (word.ends_with('%')
+                || words
+                    .get(at + 1)
+                    .is_some_and(|next| matches!(*next, "percent" | "%")))
+    });
+    let at = said.or_else(|| {
+        words
+            .iter()
+            .position(|word| number(word).is_some_and(|number| number <= 100.0))
+    })?;
+    let size = number(words[at])?;
+    let up = if words[at].starts_with('+') {
+        true
+    } else if words[at].starts_with('-') {
+        false
+    } else {
+        // The nearest word for a direction before the number, or the first one after it.
+        words[..at]
+            .iter()
+            .rev()
+            .chain(&words[at + 1..])
+            .find_map(|word| direction(word))
+            .unwrap_or(false)
+    };
+    // Nothing falls by more than all of itself.
+    Some(if up { size } else { -size.min(100.0) })
+}
+
+/// Whether a word says up (`true`) or down (`false`), if it says either.
+fn direction(word: &str) -> Option<bool> {
+    const UP: [&str; 11] = [
+        "rise", "rising", "rose", "gain", "grow", "grew", "increas", "climb", "jump", "surg",
+        "rall",
+    ];
+    const DOWN: [&str; 11] = [
+        "fall", "fell", "drop", "los", "declin", "decreas", "crash", "sink", "slump", "plung",
+        "tumbl",
+    ];
+    let starts = |stems: &[&str]| stems.iter().any(|stem| word.starts_with(stem));
+    if starts(&DOWN) || word == "down" {
+        Some(false)
+    } else if word == "up" || starts(&UP) {
+        Some(true)
+    } else {
+        None
+    }
 }
 
 fn share(value: f64, total: f64) -> f64 {
@@ -237,6 +273,20 @@ mod tests {
             asked("What if bonds double?", classes),
             Some(vec![Shock::new("Bonds", 100.0)])
         );
+        let percent = |question: &str| asked(question, classes).map(|shocks| shocks[0].percent);
+        assert_eq!(percent("What if gold increases 10%?"), Some(10.0));
+        assert_eq!(percent("What about a 10% gain in gold?"), Some(10.0));
+        assert_eq!(percent("What if gold +10%?"), Some(10.0));
+        assert_eq!(percent("What if crypto -50%?"), Some(-50.0));
+        assert_eq!(
+            percent("What if stocks fall 20% and bonds go up?"),
+            Some(-20.0)
+        );
+        assert_eq!(percent("What if stocks rise by 20 percent."), Some(20.0));
+        // A year or a name's number is not a move.
+        assert_eq!(percent("What if stocks fall 20% in 2027?"), Some(-20.0));
+        assert_eq!(percent("What if in 2027 stocks fall 20%?"), Some(-20.0));
+        assert_eq!(percent("What if stocks crash in 2027?"), None);
         // A question about no class the portfolio has is not a shock.
         assert_eq!(asked("What if watches halve?", classes), None);
         // Neither is a question with no move in it.
