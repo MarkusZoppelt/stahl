@@ -363,6 +363,13 @@ mod tests {
     }
 
     #[test]
+    fn an_amount_nothing_touched_keeps_its_last_digit() {
+        let positions = r#"[{"Id": "pos_one", "Amount": 493.21226683922947}]"#;
+        let after = apply(positions, &[]).unwrap();
+        assert!(after.contains("493.21226683922947"), "{after}");
+    }
+
+    #[test]
     fn a_holding_without_purchases_keeps_what_it_held() {
         let op = Op::Append {
             id: "pos_vwce".into(),

@@ -183,7 +183,13 @@ pub fn split(lines: &[String], delimiter: char) -> Vec<Record> {
                 continue;
             }
             if c == delimiter {
-                cells.push(finish(&text, cell_start, cell_end, start_line, was_quoted));
+                cells.push(finish(
+                    &text,
+                    cell_start,
+                    cell_end,
+                    start_line,
+                    &lines[start_line],
+                ));
                 text.clear();
                 cell_start = None;
                 was_quoted = false;
@@ -210,7 +216,13 @@ pub fn split(lines: &[String], delimiter: char) -> Vec<Record> {
             text.push(c);
             at += width;
         }
-        cells.push(finish(&text, cell_start, cell_end, start_line, was_quoted));
+        cells.push(finish(
+            &text,
+            cell_start,
+            cell_end,
+            start_line,
+            &lines[start_line],
+        ));
         let blank = cells.iter().all(|cell| cell.text.is_empty());
         if !blank {
             records.push(Record {
@@ -223,15 +235,20 @@ pub fn split(lines: &[String], delimiter: char) -> Vec<Record> {
     records
 }
 
-fn finish(text: &str, start: Option<usize>, end: usize, line: usize, quoted: bool) -> Cell {
-    let trimmed = if quoted { text } else { text.trim() };
+/// The cell that `text` makes, where `source` (its line) has it from `start` to `end`. Neither the
+/// text nor its spot keeps the padding, which a quoted cell can hold too.
+fn finish(text: &str, start: Option<usize>, end: usize, line: usize, source: &str) -> Cell {
     let start = start.unwrap_or(end);
+    let end = end.max(start);
+    let raw = &source[start..end];
+    let kept = raw.trim();
+    let start = start + (raw.len() - raw.trim_start().len());
     Cell {
-        text: trimmed.trim().to_string(),
+        text: text.trim().to_string(),
         at: Spot {
             line,
             start,
-            end: end.max(start),
+            end: start + kept.len(),
         },
     }
 }
@@ -796,6 +813,16 @@ mod tests {
             "12,50"
         );
         assert_eq!(records[1].cells[0].text, "A \"B\"");
+    }
+
+    #[test]
+    fn a_quoted_cell_points_at_its_text_without_the_padding() {
+        let lines = lines("\" 12,50 \";\"  \";x");
+        let records = split(&lines, ';');
+        let at = records[0].cells[0].at;
+        assert_eq!(records[0].cells[0].text, "12,50");
+        assert_eq!(&lines[0][at.start..at.end], "12,50");
+        assert_eq!(records[0].cells[1].text, "");
     }
 
     #[test]

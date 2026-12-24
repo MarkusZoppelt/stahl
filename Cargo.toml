@@ -23,7 +23,8 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8b
 rune-fx = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
 portfolio_rs = "0.10.1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# An import rewrites the positions file: amounts it does not touch must keep their last digit.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 toml = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "net", "io-util"] }
 semver = "1"
