@@ -1172,6 +1172,31 @@ fn a_generated_document_previews_without_writing_anything() {
 }
 
 #[test]
+fn a_portfolio_of_many_classes_can_be_rebalanced() {
+    let positions: Vec<String> = (0..20)
+        .map(|index| {
+            format!(
+                r#"{{"Name": "Holding {index}", "AssetClass": "Class {index}", "Amount": 100.0}}"#
+            )
+        })
+        .collect();
+    let mut app = Harness::boot(true, None);
+    let root = app.dir.path().join("portfolio");
+    fs::write(
+        root.join("positions.json"),
+        format!("[{}]", positions.join(",")),
+    )
+    .unwrap();
+    app.rt
+        .state
+        .load_workspace(root.to_string_lossy().into_owned());
+    app.settle();
+    app.click(Page::Rebalance.key());
+    assert!(app.has_text("Class 19"), "the last class has its row");
+    assert!(app.rt.state.rebalance.thumbs.len() >= 20);
+}
+
+#[test]
 fn quitting_with_unsaved_changes_asks() {
     let mut app = Harness::boot(false, Some(demo::POSITIONS));
     app.command('n', false);
