@@ -91,9 +91,14 @@ pub fn signed_currency(value: f64, code: &str) -> String {
     }
 }
 
-/// `+1.23%` or `-1.23%`
+/// `+1.23%` or `-1.23%`. What rounds to zero reads `+0.00%`, whichever side it came from.
 pub fn percent(value: f64) -> String {
-    format!("{}{value:.2}%", if value >= 0.0 { "+" } else { "" })
+    let fixed = format!("{value:.2}");
+    match fixed.strip_prefix('-') {
+        Some("0.00") => "+0.00%".to_string(),
+        Some(_) => format!("{fixed}%"),
+        None => format!("+{fixed}%"),
+    }
 }
 
 /// [`percent`], with `-` standing in for a missing value.
@@ -245,6 +250,8 @@ mod tests {
         assert_eq!(percent(1.234), "+1.23%");
         assert_eq!(percent(-0.52), "-0.52%");
         assert_eq!(percent(0.0), "+0.00%");
+        assert_eq!(percent(-0.0), "+0.00%");
+        assert_eq!(percent(-0.004), "+0.00%", "a zero is never a loss");
         assert_eq!(optional_percent(None), "-");
         assert_eq!(optional_percent(Some(2.0)), "+2.00%");
     }
