@@ -9,7 +9,7 @@ publish = false
 crate-type = ["staticlib"]
 
 [dependencies]
-portfolio_rs = "0.10.1"
+portfolio_rs = "0.11.0"
 rune = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
 rune-fx = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
 stahl = { path = "../.." }

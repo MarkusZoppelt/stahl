@@ -374,7 +374,11 @@ pub const FLASH: &[Beat] = &[
 pub fn class_move(s: &State, asset_class: &str) -> Option<f64> {
     let mut moved = false;
     let mut change = 0.0;
-    for position in s.positions.iter().filter(|p| p.asset_class == asset_class) {
+    for position in s
+        .positions
+        .iter()
+        .filter(|p| p.asset_class.eq_ignore_ascii_case(asset_class))
+    {
         if let Some((_, fraction)) = s.price_moves.iter().find(|(id, _)| *id == position.id) {
             moved = true;
             // The value it had before, times how far its price moved.
