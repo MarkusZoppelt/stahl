@@ -627,10 +627,12 @@ fn days_moved(days: &[&Day], records: &mut Vec<Record>) {
         });
     }
     if let Some((change, percent, date, before)) = worst.filter(|(change, ..)| *change <= -CENT) {
-        // The day it was recovered: the first later valuation back at the level it fell from.
+        // The day it was recovered: the first later valuation back at the level it fell from, as
+        // long as no money moved on the way. A deposit is not a recovery.
         let recovered = days
             .iter()
-            .filter(|day| day.date > date && day.quiet())
+            .filter(|day| day.date > date)
+            .take_while(|day| day.quiet())
             .find(|day| day.total >= before - CENT)
             .map(|day| day.date);
         records.push(Record {
@@ -1473,6 +1475,30 @@ mod tests {
             Kind::Drawdown {
                 fall: -20_000.0,
                 recovered: Some(day("2026-03-03")),
+            }
+        );
+    }
+
+    #[test]
+    fn a_deposit_is_not_a_recovery_from_the_worst_day() {
+        let mut days = [
+            quiet("2026-03-01", 100_000.0),
+            quiet("2026-03-02", 90_000.0),
+            quiet("2026-03-03", 110_000.0),
+            quiet("2026-03-04", 110_500.0),
+        ];
+        // 20,000 was paid in on the 3rd: the market has given back 500 of the 10,000.
+        days[2].flow = 20_000.0;
+        let records = find(&days);
+        let worst = records
+            .iter()
+            .find(|record| matches!(record.kind, Kind::WorstDay { .. }))
+            .unwrap();
+        assert_eq!(
+            worst.kind,
+            Kind::WorstDay {
+                change: -10_000.0,
+                recovered: None,
             }
         );
     }
