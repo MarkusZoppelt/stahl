@@ -169,7 +169,7 @@ pub struct Shock {
 /// Everything a fan is drawn from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inputs {
-    /// What each asset class is worth today.
+    /// What each asset class is worth today. An overdrawn account is negative.
     pub today: Vec<(String, f64)>,
     /// What is added every month, spread over the classes as they are today.
     pub monthly: f64,
@@ -261,11 +261,7 @@ pub fn simulate(inputs: &Inputs) -> Outlook {
     let mut finals = Vec::with_capacity(PATHS);
     for path in 0..PATHS {
         let mut rng = Normals::new(path);
-        let mut values: Vec<f64> = inputs
-            .today
-            .iter()
-            .map(|(_, value)| value.max(0.0))
-            .collect();
+        let mut values: Vec<f64> = inputs.today.iter().map(|(_, value)| *value).collect();
         // A fall in the first year is already behind us today.
         if shock_month == Some(0)
             && let (Some(at), Some(fall)) = (shock_at, fall)
@@ -302,11 +298,7 @@ pub fn simulate(inputs: &Inputs) -> Outlook {
         })
         .collect();
     // The path with no stray at all: what the bands are smoothed against.
-    let mut values: Vec<f64> = inputs
-        .today
-        .iter()
-        .map(|(_, value)| value.max(0.0))
-        .collect();
+    let mut values: Vec<f64> = inputs.today.iter().map(|(_, value)| *value).collect();
     let mut reference = Vec::with_capacity(months + 1);
     for month in 0..=months {
         if month > 0 {
@@ -617,5 +609,11 @@ mod tests {
             "the bank's assumption stands"
         );
         assert!(Assumptions::from_policy_toml("not toml at all").is_empty());
+    }
+
+    #[test]
+    fn the_fan_starts_at_the_total_with_an_overdrawn_account_in_it() {
+        let outlook = simulate(&inputs(&[("Stocks", 120.0), ("Cash", -20.0)], 0.0, 1));
+        close(outlook.months[0].median, 100.0);
     }
 }

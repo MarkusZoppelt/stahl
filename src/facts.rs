@@ -21,11 +21,11 @@ use crate::{format, statement::Change};
 /// so a chip is never a different kind of number from the one beside it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    /// An amount, unsigned.
+    /// An amount, signed only when it is owed.
     Money(f64),
     /// An amount that can be negative, with its sign.
     SignedMoney(f64),
-    /// A share or a return, in percent, unsigned.
+    /// A share, in percent, signed only when it is owed: an overdrawn account's.
     Percent(f64),
     /// A change, in percent, with its sign.
     SignedPercent(f64),
@@ -61,12 +61,22 @@ impl Value {
                     format::signed_currency(*value, currency)
                 }
             }
-            Value::Percent(value) => format!("{:.1}%", value.abs()),
-            Value::SignedPercent(value) => format!(
-                "{}{:.1}%",
-                if *value >= 0.0 { "+" } else { "-" },
-                value.abs()
-            ),
+            Value::Percent(value) => {
+                let text = format!("{value:.1}%");
+                if text == "-0.0%" {
+                    "0.0%".to_string()
+                } else {
+                    text
+                }
+            }
+            Value::SignedPercent(value) => {
+                let text = format!("{value:+.1}%");
+                if text == "-0.0%" {
+                    "+0.0%".to_string()
+                } else {
+                    text
+                }
+            }
             Value::Points(value) => format!("{:.1} points", value.abs()),
             Value::Day { date, today } => crate::statement::day_name(*date, *today),
             Value::Count(count) => count.to_string(),
@@ -753,5 +763,13 @@ mod tests {
             Some(&(state.positions.len() * 4 + 3)),
             "each holding has a name and a value; a priced one has a share and a day too"
         );
+    }
+
+    #[test]
+    fn an_overdrawn_share_keeps_its_sign_and_no_change_has_none() {
+        assert_eq!(Value::Percent(-20.0).render(false, "EUR"), "-20.0%");
+        assert_eq!(Value::Percent(-0.01).render(false, "EUR"), "0.0%");
+        assert_eq!(Value::SignedPercent(-0.01).render(false, "EUR"), "+0.0%");
+        assert_eq!(Value::SignedPercent(-0.06).render(false, "EUR"), "-0.1%");
     }
 }

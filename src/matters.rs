@@ -2686,4 +2686,36 @@ mod tests {
         page.restore("other", &Ledger::default());
         assert_eq!(page.ledger.entries.len(), 1);
     }
+
+    #[test]
+    fn an_overdrawn_account_is_topped_up_from_what_it_owes() {
+        let mut review = review(
+            vec![
+                class("Stocks", 80.0, 100.0, 120.0),
+                class("Cash", 20.0, 100.0, -20.0),
+            ],
+            vec![ConstraintCheck {
+                name: "Minimum Cash Amount".to_string(),
+                passed: false,
+                message: String::new(),
+            }],
+        );
+        for allocation in &mut review.allocations {
+            allocation.value = allocation.actual_percent / 100.0 * review.portfolio_value;
+        }
+        let policy = policy(Some(5_000.0));
+        let prepared = prepare(&inputs(Some(&review), Some(&policy), &[], true));
+        let matter = &prepared.matters[0];
+        assert_eq!(matter.id, "cash-top-up");
+        // From 20,000 owed to 5,000 held takes sales of 25,000, not 5,000.
+        let sold: f64 = matter
+            .proposal
+            .trades
+            .iter()
+            .filter(|trade| !trade.buy)
+            .map(|trade| trade.amount)
+            .sum();
+        assert!((sold - 25_000.0).abs() < 0.01, "{sold}");
+        assert!((matter.proposal.total - 100_000.0).abs() < 0.01);
+    }
 }

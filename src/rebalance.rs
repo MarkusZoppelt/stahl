@@ -50,10 +50,11 @@ impl Class {
     }
 
     fn held(&self) -> f64 {
-        finite(self.value).max(0.0)
+        finite(self.value)
     }
 
-    /// What the class is worth, as the plans read it: a negative or unknown value is nothing.
+    /// What the class is worth, as the plans read it: an unknown value is nothing. Negative for an
+    /// overdrawn account, which is money owed and part of the total.
     pub fn held_value(&self) -> f64 {
         self.held()
     }
@@ -142,7 +143,7 @@ pub fn inside_band(class: &Class, value: f64, total: f64) -> Option<bool> {
     if total <= 0.0 {
         return None;
     }
-    let share = finite(value).max(0.0) / total * 100.0;
+    let share = finite(value) / total * 100.0;
     // The edge is inside. A fraction of a point covers the rounding of share * 100.
     Some((share - target).abs() <= band + 1e-6)
 }
@@ -158,11 +159,12 @@ pub fn at_targets(classes: &[Class]) -> Vec<f64> {
         .map(Class::held)
         .sum();
     let named: f64 = classes.iter().filter_map(|class| class.target).sum();
-    let budget = (total - held).max(0.0);
+    let budget = total - held;
     classes
         .iter()
         .map(|class| match class.target {
-            Some(target) if named > 0.0 => target.max(0.0) / named * budget,
+            // With more owed than held there is nothing to share out.
+            Some(target) if named > 0.0 && budget >= 0.0 => target.max(0.0) / named * budget,
             _ => class.held(),
         })
         .collect()
@@ -190,21 +192,17 @@ pub fn blend(classes: &[Class], fraction: f64) -> Plan {
 
 /// Set one class to `want`, with cash taking up the difference, and the total unchanged.
 ///
-/// A class can't go below zero and neither can cash, so it rises only as far as the cash
-/// there is. Without a cash class, or when cash is the class being set, the others give up or
+/// A class can't go below zero and cash can't be spent below it, so a class rises only as far as
+/// the cash there is. An overdrawn account stays part of the total: selling pays it back first. Without a cash class, or when cash is the class being set, the others give up or
 /// take up the difference in proportion to what they hold.
 pub fn set_class(classes: &[Class], values: &[f64], index: usize, want: f64) -> Vec<f64> {
-    let mut out: Vec<f64> = values
-        .iter()
-        .copied()
-        .map(|value| finite(value).max(0.0))
-        .collect();
+    let mut out: Vec<f64> = values.iter().copied().map(finite).collect();
     if out.len() != classes.len() || index >= out.len() {
         return out;
     }
     let total: f64 = out.iter().sum();
     let held = out[index];
-    let want = finite(want).clamp(0.0, total);
+    let want = finite(want).max(0.0);
     let cash = classes
         .iter()
         .position(|class| class.cash)
@@ -212,12 +210,14 @@ pub fn set_class(classes: &[Class], values: &[f64], index: usize, want: f64) -> 
     match cash {
         Some(cash) => {
             // The class can only rise as far as the cash that can pay for it.
-            let want = want.min(held + out[cash]);
-            // Rounding can leave a hair less than nothing.
-            out[cash] = (out[cash] + held - want).max(0.0);
+            let paid = out[cash].max(0.0);
+            let want = want.min(held + paid);
+            // Rounding can leave a hair less than nothing where there was no debt.
+            out[cash] = (out[cash] + held - want).max(out[cash].min(0.0));
             out[index] = want;
         }
         None => {
+            let want = want.min(total.max(0.0));
             let others = total - held;
             if others <= 0.0 || (want - held).abs() < 1e-12 {
                 return out;
@@ -775,5 +775,58 @@ mod tests {
             format!("{value:.2}")
         });
         assert!(text.contains("Buying only, selling nothing."));
+    }
+
+    /// Stocks 120 and an account overdrawn by 20: a portfolio of 100, targets 80/20.
+    fn overdrawn() -> Vec<Class> {
+        vec![
+            Class::new("Stocks", 120.0).target(80.0),
+            Class::new("Cash", -20.0).target(20.0).cash(),
+        ]
+    }
+
+    #[test]
+    fn an_overdrawn_account_is_money_owed_and_not_nothing() {
+        let classes = overdrawn();
+        approx(today(&classes).total, 100.0);
+        let full = blend(&classes, 1.0);
+        values_approx(&full.values, &[80.0, 20.0]);
+        approx(full.total, 100.0);
+        // Selling 40 pays the 20 back and leaves 20 in the account.
+        assert_eq!(full.trades.len(), 2);
+        for trade in &full.trades {
+            approx(trade.amount, 40.0);
+            approx(trade.percent, 40.0);
+        }
+        // 50 more makes 150: 120 of it is the stocks already held, and 30 is cash.
+        values_approx(&place(&classes, 50.0).unwrap().values, &[120.0, 30.0]);
+        // There is 100 to take out, not 120.
+        assert_eq!(place(&classes, -110.0), Err(PlaceError::MoreThanPortfolio));
+        values_approx(&place(&classes, -30.0).unwrap().values, &[90.0, -20.0]);
+        // Forty points from its target, and outside a band of thirty.
+        let cash = classes[1].clone().tolerance(30.0);
+        assert_eq!(inside_band(&cash, -20.0, 100.0), Some(false));
+    }
+
+    #[test]
+    fn setting_a_class_beside_an_overdrawn_account_keeps_the_total() {
+        let classes = overdrawn();
+        let start = [120.0, -20.0];
+        values_approx(&set_class(&classes, &start, 0, 90.0), &[90.0, 10.0]);
+        values_approx(&set_class(&classes, &start, 0, 110.0), &[110.0, -10.0]);
+        // There is no cash to buy more with.
+        values_approx(&set_class(&classes, &start, 0, 150.0), &[120.0, -20.0]);
+        values_approx(&set_class(&classes, &start, 1, 10.0), &[90.0, 10.0]);
+    }
+
+    #[test]
+    fn a_portfolio_that_owes_more_than_it_holds_is_left_as_it_is() {
+        let classes = vec![
+            Class::new("Stocks", 10.0).target(80.0),
+            Class::new("Cash", -30.0).target(20.0).cash(),
+        ];
+        let plan = blend(&classes, 1.0);
+        values_approx(&plan.values, &[10.0, -30.0]);
+        assert!(plan.trades.is_empty());
     }
 }

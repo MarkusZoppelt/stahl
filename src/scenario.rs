@@ -25,7 +25,7 @@ impl Shock {
 
     /// What a class worth `value` is worth after this shock.
     fn apply(&self, value: f64) -> f64 {
-        (value * (1.0 + self.percent / 100.0)).max(0.0)
+        value * (1.0 + self.percent / 100.0).max(0.0)
     }
 }
 
@@ -184,7 +184,7 @@ fn share(value: f64, total: f64) -> f64 {
     if total.abs() < 0.005 {
         0.0
     } else {
-        value.max(0.0) / total * 100.0
+        value / total * 100.0
     }
 }
 
@@ -386,5 +386,19 @@ mod tests {
         close(outcome.total_after, 0.0);
         assert_eq!(outcome.percent(), None);
         assert_eq!(outcome.unknown, vec!["Stocks".to_string()]);
+    }
+
+    #[test]
+    fn an_overdrawn_account_is_part_of_the_total() {
+        let classes = [
+            Class::new("Stocks", 120.0),
+            Class::new("Cash", -20.0).cash(),
+        ];
+        let outcome = project(&classes, &[Shock::new("Stocks", -50.0)]);
+        close(outcome.total_before, 100.0);
+        close(outcome.total_after, 40.0);
+        close(outcome.percent().unwrap(), -60.0);
+        close(outcome.lines[0].before_share, 120.0);
+        close(outcome.lines[1].before_share, -20.0);
     }
 }
