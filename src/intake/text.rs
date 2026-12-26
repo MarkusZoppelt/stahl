@@ -326,6 +326,14 @@ const SYMBOLS: [(&str, &str); 6] = [
     ("Fr.", "CHF"),
 ];
 
+/// The currency a symbol anywhere in `text` means, as in a header's `Kurs (€)`.
+pub fn symbol_currency(text: &str) -> Option<&'static str> {
+    SYMBOLS
+        .into_iter()
+        .find(|(symbol, _)| text.contains(symbol))
+        .map(|(_, code)| code)
+}
+
 /// Take a number's text apart: `-1.234,56 €`, `(12.50)`, `USD 10.00`, `12,00-`. `None` when
 /// it isn't a number in any of the ways exports write one.
 pub fn written(text: &str) -> Option<Written> {

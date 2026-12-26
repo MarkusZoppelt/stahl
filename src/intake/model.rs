@@ -158,7 +158,7 @@ fn literal(sheet: &Sheet, at: Spot, text: &str, inside: bool) -> bool {
 }
 
 /// Whether the file says `currency` where the entry says it does: the code written out (a
-/// header's `Kurs (EUR)`, a currency column's `EUR`) or a symbol that means it (`$271.86`).
+/// header's `Kurs (EUR)`, a currency column's `EUR`) or a symbol that means it (`$271.86`, `Kurs (€)`).
 fn currency_literal(sheet: &Sheet, at: Spot, currency: &str) -> bool {
     let Some(line) = sheet.lines.get(at.line) else {
         return false;
@@ -167,6 +167,7 @@ fn currency_literal(sheet: &Sheet, at: Spot, currency: &str) -> bool {
         return false;
     };
     found.contains(currency)
+        || text::symbol_currency(found) == Some(currency)
         || found.eq_ignore_ascii_case(currency)
         || text::written(found).is_some_and(|written| written.currency.as_deref() == Some(currency))
 }
