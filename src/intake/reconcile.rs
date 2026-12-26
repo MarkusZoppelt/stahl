@@ -395,6 +395,52 @@ fn unit(code: &str) -> String {
     }
 }
 
+/// The currency prices for a ticker are in, where its form says so: `SAP.DE` is in euros, and a
+/// ticker without an exchange is American. `None` where an exchange quotes in more than one.
+fn quoted_in(ticker: &str) -> Option<String> {
+    let ticker = ticker.trim().to_uppercase();
+    if let Some((_, exchange)) = ticker.rsplit_once('.') {
+        let currency = match exchange {
+            "DE" | "F" | "PA" | "AS" | "MI" | "MC" | "BR" | "VI" | "HE" | "LS" => "EUR",
+            "TO" | "V" => "CAD",
+            "T" => "JPY",
+            "AX" => "AUD",
+            "ST" => "SEK",
+            "CO" => "DKK",
+            "OL" => "NOK",
+            "A" | "B" | "C" => "USD",
+            _ => return None,
+        };
+        return Some(currency.to_string());
+    }
+    match ticker.rsplit_once('-') {
+        // `BTC-EUR`, but `BRK-B` is a share.
+        Some((_, quote)) if quote.len() == 3 => Some(quote.to_string()),
+        _ => Some("USD".to_string()),
+    }
+}
+
+/// What to say when prices are to be recorded for a holding whose own currency isn't known, and
+/// the ticker doesn't say it is the file's.
+fn currency_doubt(ticker: &str, trades: &[Trade]) -> Option<String> {
+    let own = quoted_in(ticker);
+    let file = trades
+        .iter()
+        .filter(|trade| trade.recorded_price().is_some())
+        .filter_map(|trade| trade.currency.as_ref())
+        .find(|currency| own.as_deref().map(unit) != Some(unit(&currency.text)))?;
+    Some(match own {
+        Some(own) => format!(
+            "The file prices this in {}, and “{ticker}” is most likely quoted in {own}. The price would be read as {own}, so check the ticker before accepting.",
+            file.text
+        ),
+        None => format!(
+            "The file prices this in {}, and Stahl doesn't know yet which currency “{ticker}” is quoted in. Check that it is the same before accepting.",
+            file.text
+        ),
+    })
+}
+
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0)
 }
@@ -594,6 +640,12 @@ pub fn reconcile(reading: &Reading, holdings: &[Holding]) -> Ledger {
                         }
                         trades.sort_by_key(|trade| trade.date.as_ref().map(|date| date.date));
                         let held: f64 = trades.iter().map(|trade| trade.quantity.value).sum();
+                        doubts.extend(
+                            newcomer
+                                .ticker
+                                .as_ref()
+                                .and_then(|ticker| currency_doubt(&ticker.text, &trades)),
+                        );
                         let mut ready = ready_ticker;
                         if held < -1e-9 {
                             doubts.push(
@@ -831,6 +883,12 @@ fn trades_for(
             holding.currency.as_deref().unwrap_or("")
         ));
     }
+    let unchecked = match (&holding.currency, &holding.ticker) {
+        (None, Some(ticker)) => currency_doubt(ticker, &fresh),
+        _ => None,
+    };
+    let checked = unchecked.is_none();
+    doubts.extend(unchecked);
     let repeated = repeats(&fresh);
     if repeated > 0 {
         doubts.push(repeated_doubt(repeated));
@@ -851,7 +909,7 @@ fn trades_for(
         );
     }
     let certain = matched.by.certain();
-    let in_all = ready && certain && repeated == 0 && !opening;
+    let in_all = ready && certain && checked && repeated == 0 && !opening;
     (
         Some(Proposal {
             change: Change::Trades {
@@ -961,6 +1019,42 @@ mod tests {
         );
         assert_eq!(ledger.agreed, 1);
         assert_eq!(ledger.proposals[0].doubts, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_price_whose_currency_cannot_be_checked_is_not_taken_unseen() {
+        let bought = |ticker: &str, file: &str, held: Option<Holding>| {
+            let text = format!(
+                "Date;Type;Name;Ticker;Quantity;Price;Currency;Asset class\n\
+                 2026-02-02;Buy;Thing;{ticker};1;72.50;{file};Stocks\n"
+            );
+            let Outcome::Read { reading, .. } = understand(text.as_bytes()) else {
+                panic!("should read");
+            };
+            let ledger = reconcile(&reading, held.as_slice());
+            ledger.proposals[0].clone()
+        };
+        // New holdings.
+        assert!(bought("AAPL", "USD", None).in_all);
+        assert!(bought("SAP.DE", "EUR", None).in_all);
+        assert!(bought("BTC-EUR", "EUR", None).in_all);
+        let euros = bought("AAPL", "EUR", None);
+        assert!(!euros.in_all && euros.ready);
+        assert!(euros.doubts[0].contains("most likely quoted in USD"));
+        // London quotes in pence, pounds and dollars.
+        let london = bought("VOD.L", "GBP", None);
+        assert!(!london.in_all);
+        assert!(london.doubts[0].contains("doesn't know yet which currency"));
+
+        // One on record, while no price says what it is quoted in.
+        let unknown = |ticker: &str| Holding {
+            currency: None,
+            ..holding("Thing", ticker, "")
+        };
+        assert!(bought("AAPL", "USD", Some(unknown("AAPL"))).in_all);
+        assert!(!bought("AAPL", "EUR", Some(unknown("AAPL"))).in_all);
+        // One whose currency is known is compared with that, as before.
+        assert!(bought("VOD.L", "GBP", Some(holding("Thing", "VOD.L", "GBP"))).in_all);
     }
 
     #[test]
