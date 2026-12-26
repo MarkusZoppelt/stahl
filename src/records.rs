@@ -831,7 +831,7 @@ fn doublings(days: &[&Day], holdings: &[Holding], records: &mut Vec<Record>) {
 fn drawdown(days: &[&Day], records: &mut Vec<Record>) {
     let mut peak = days[0].total;
     let mut peak_date = days[0].date;
-    let mut deepest: Option<(f64, NaiveDate, NaiveDate)> = None;
+    let mut deepest: Option<(f64, NaiveDate, f64, NaiveDate)> = None;
     for day in &days[1..] {
         if day.total > peak {
             peak = day.total;
@@ -839,10 +839,11 @@ fn drawdown(days: &[&Day], records: &mut Vec<Record>) {
         }
         let fall = day.total - peak;
         if deepest.is_none_or(|(seen, ..)| fall < seen) {
-            deepest = Some((fall, day.date, peak_date));
+            deepest = Some((fall, day.date, peak, peak_date));
         }
     }
-    let Some((fall, trough, peak_date)) = deepest.filter(|(fall, ..)| *fall <= -CENT) else {
+    // The high it fell from, not one the portfolio reached later.
+    let Some((fall, trough, peak, peak_date)) = deepest.filter(|(fall, ..)| *fall <= -CENT) else {
         return;
     };
     // A deposit during the fall or the climb back would make both figures someone else's money.
@@ -1452,5 +1453,27 @@ mod tests {
         assert_eq!(years_in_words(1), "One year");
         assert_eq!(years_in_words(3), "Three years");
         assert_eq!(years_in_words(12), "12 years");
+    }
+
+    #[test]
+    fn the_deepest_fall_is_measured_from_the_high_before_it() {
+        let days = [
+            quiet("2026-03-01", 100_000.0),
+            quiet("2026-03-02", 80_000.0),
+            quiet("2026-03-03", 100_000.0),
+            quiet("2026-03-04", 200_000.0),
+            quiet("2026-03-05", 190_000.0),
+        ];
+        let records = find(&days);
+        let fall = &of_kind(&records, "A fall")[0];
+        // 80,000 is 20% under the 100,000 it fell from, whatever the portfolio reached later.
+        assert_eq!(fall.percent, Some(-20.0));
+        assert_eq!(
+            fall.kind,
+            Kind::Drawdown {
+                fall: -20_000.0,
+                recovered: Some(day("2026-03-03")),
+            }
+        );
     }
 }
