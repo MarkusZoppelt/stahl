@@ -1485,7 +1485,7 @@ pub fn allocation(s: &State, t: &Theme, cx: &Cx<State>) -> El {
             review
                 .allocations
                 .iter()
-                .find(|target| target.asset_class == item.asset_class)
+                .find(|target| target.asset_class.eq_ignore_ascii_case(&item.asset_class))
         });
         let hovered = s.donut_hover == Some(index);
         let badge = |on_its_own_line: bool| {

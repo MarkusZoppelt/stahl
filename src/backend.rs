@@ -613,7 +613,7 @@ fn record_days(points: &[HistoryPoint], transactions: &[Transaction]) -> Vec<rec
             };
             match classes
                 .iter_mut()
-                .find(|(class, _)| *class == position.asset_class)
+                .find(|(class, _)| class.eq_ignore_ascii_case(&position.asset_class))
             {
                 Some((_, total)) => *total += value,
                 None => classes.push((position.asset_class.clone(), value)),

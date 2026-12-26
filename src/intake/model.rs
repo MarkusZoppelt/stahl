@@ -151,7 +151,9 @@ fn literal(sheet: &Sheet, at: Spot, text: &str, inside: bool) -> bool {
     if inside {
         found.contains(text)
     } else {
-        found == text
+        // A quote inside a quoted cell is written twice.
+        let quoted = line[..at.start].trim_end().ends_with('"');
+        found == text || (quoted && found.replace("\"\"", "\"") == text)
     }
 }
 
@@ -165,6 +167,7 @@ fn currency_literal(sheet: &Sheet, at: Spot, currency: &str) -> bool {
         return false;
     };
     found.contains(currency)
+        || found.eq_ignore_ascii_case(currency)
         || text::written(found).is_some_and(|written| written.currency.as_deref() == Some(currency))
 }
 

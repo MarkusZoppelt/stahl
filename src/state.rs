@@ -624,9 +624,6 @@ pub struct SettingsForm {
     pub error: Option<String>,
 }
 
-/// How many classes the rebalance rows prepare live values for.
-const REBALANCE_SLOTS: usize = 12;
-
 /// What the plan on the Rebalance page follows.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RebalancePlan {
@@ -683,7 +680,6 @@ pub struct RebalancePage {
 
 impl RebalancePage {
     fn new() -> Self {
-        let rects = || (0..REBALANCE_SLOTS).map(|_| Live::new([0.0; 4])).collect();
         Self {
             plan: RebalancePlan::Blend,
             fraction: 0.0,
@@ -702,11 +698,18 @@ impl RebalancePage {
             painted: 0,
             rail_fill: Live::new([0.0; 4]),
             rail_thumb: Live::new([0.0; 4]),
-            thumbs: (0..REBALANCE_SLOTS)
-                .map(|_| Live::new([0.0, 0.0]))
-                .collect(),
-            ghosts: rects(),
-            bars: rects(),
+            thumbs: Vec::new(),
+            ghosts: Vec::new(),
+            bars: Vec::new(),
+        }
+    }
+
+    /// Live values for at least `count` classes. The ones there are keep their place.
+    pub fn reserve(&mut self, count: usize) {
+        if self.thumbs.len() < count {
+            self.thumbs.resize_with(count, || Live::new([0.0; 2]));
+            self.ghosts.resize_with(count, || Live::new([0.0; 4]));
+            self.bars.resize_with(count, || Live::new([0.0; 4]));
         }
     }
 }
@@ -1390,6 +1393,9 @@ impl State {
         let from_welcome = self.welcome_showing;
         crate::view::rebalance::sync(self);
         let mut changed = self.drain() || mem::take(&mut self.settled);
+        if changed {
+            crate::view::rebalance::reserve(self);
+        }
         changed |= self.drain_ask();
         changed |= self.ask_advance(now);
         changed |= self.ask_reveal(now);

@@ -213,7 +213,8 @@ pub fn set_class(classes: &[Class], values: &[f64], index: usize, want: f64) -> 
         Some(cash) => {
             // The class can only rise as far as the cash that can pay for it.
             let want = want.min(held + out[cash]);
-            out[cash] += held - want;
+            // Rounding can leave a hair less than nothing.
+            out[cash] = (out[cash] + held - want).max(0.0);
             out[index] = want;
         }
         None => {

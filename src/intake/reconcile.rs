@@ -4,7 +4,7 @@
 //! Pure: a reading and the holdings in, proposals out. Nothing is ever removed: a holding the
 //! file doesn't mention is reported, and the owner decides.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
 
@@ -379,6 +379,16 @@ fn find(entry: &Entry, holdings: &[Holding]) -> Result<Option<(usize, Match)>, V
     }
 }
 
+/// A currency code as prices are compared in it. Minor units are their own: `GBp` and `GBX` are
+/// both pence, and neither is `GBP`.
+fn unit(code: &str) -> String {
+    match code.trim() {
+        "GBp" | "GBX" | "GBx" => "GBp".to_string(),
+        "ZAc" | "ZAC" => "ZAc".to_string(),
+        other => other.to_uppercase(),
+    }
+}
+
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0)
 }
@@ -438,7 +448,14 @@ pub fn reconcile(reading: &Reading, holdings: &[Holding]) -> Ledger {
             }
         };
         match place.get(&owner) {
-            Some(at) => groups[*at].1.push(entry),
+            Some(at) => {
+                let (_, entries, matched) = &mut groups[*at];
+                entries.push(entry);
+                // One row matched by name makes the whole change a match by name.
+                if matched.as_ref().is_some_and(Match::certain) {
+                    *matched = by;
+                }
+            }
             None => {
                 place.insert(owner.clone(), groups.len());
                 groups.push((owner, vec![entry], by));
@@ -470,10 +487,12 @@ pub fn reconcile(reading: &Reading, holdings: &[Holding]) -> Ledger {
                     )),
                     Match::TickerBase => doubts.push(format!(
                         "Matched by ticker without its exchange: “{}” in the file, “{}” on record.",
-                        entries[0]
-                            .ticker
-                            .as_ref()
-                            .map_or("", |ticker| ticker.text.as_str()),
+                        entries
+                            .iter()
+                            .filter_map(|entry| entry.ticker.as_ref())
+                            .map(|ticker| ticker.text.as_str())
+                            .find(|ticker| !same(ticker, holding.ticker.as_deref().unwrap_or("")))
+                            .unwrap_or(""),
                         holding.ticker.as_deref().unwrap_or("")
                     )),
                     Match::Isin | Match::Ticker => {}
@@ -652,25 +671,43 @@ pub fn reconcile(reading: &Reading, holdings: &[Holding]) -> Ledger {
     }
     // A cancellation says a trade was taken back, not which. None is guessed at or removed:
     // every proposal for that security is doubted and left out of Accept all.
-    for set in &reading.aside {
-        let Aside::Cancelled(word, of) = &set.why else {
-            continue;
-        };
+    let mut cancelled = reading
+        .aside
+        .iter()
+        .filter_map(|set| match &set.why {
+            Aside::Cancelled(word, of) => Some((set.line, word, of)),
+            _ => None,
+        })
+        .peekable();
+    // What each proposal's rows call their security, worked out once for every cancellation.
+    let named: Vec<HashSet<String>> = if cancelled.peek().is_some() {
+        let rows: HashMap<usize, &Entry> = reading
+            .entries
+            .iter()
+            .map(|entry| (entry.line, entry))
+            .collect();
+        proposals
+            .iter()
+            .map(|proposal| {
+                proposal
+                    .change
+                    .lines()
+                    .iter()
+                    .filter_map(|line| rows.get(line))
+                    .flat_map(|entry| [&entry.ticker, &entry.isin, &entry.name])
+                    .flatten()
+                    .map(|text| fold(&text.text))
+                    .collect()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    for (line, word, of) in cancelled {
         let wanted: Vec<String> = of.iter().map(|each| fold(each)).collect();
-        for proposal in &mut proposals {
-            let lines = proposal.change.lines();
-            let touched = !lines.is_empty()
-                && (wanted.is_empty()
-                    || reading
-                        .entries
-                        .iter()
-                        .filter(|entry| lines.contains(&entry.line))
-                        .any(|entry| {
-                            [&entry.ticker, &entry.isin, &entry.name]
-                                .into_iter()
-                                .flatten()
-                                .any(|text| wanted.contains(&fold(&text.text)))
-                        }));
+        for (proposal, named) in proposals.iter_mut().zip(&named) {
+            let touched = !named.is_empty()
+                && (wanted.is_empty() || wanted.iter().any(|each| named.contains(each)));
             if !touched {
                 continue;
             }
@@ -679,14 +716,14 @@ pub fn reconcile(reading: &Reading, holdings: &[Holding]) -> Ledger {
                     "Line {} of the file is “{word}”, which takes a trade back and names no \
                      security. We can't tell which trade it cancels, so check this against \
                      your broker.",
-                    set.line + 1
+                    line + 1
                 )
             } else {
                 format!(
                     "Line {} of the file is “{word}”, which takes back a trade of this \
                      security. We can't tell which, so none was removed; check this against \
                      your broker.",
-                    set.line + 1
+                    line + 1
                 )
             });
             proposal.in_all = false;
@@ -749,17 +786,15 @@ fn trades_for(
     let mut trades: Vec<Trade> = entries.iter().map(|entry| Trade::of(entry)).collect();
     // A price in another currency than the holding's quote would be wrong in its cost, so it is
     // left out rather than converted.
-    let mut left_out = 0;
     if let Some(own) = &holding.currency {
         for trade in &mut trades {
             if trade
                 .currency
                 .as_ref()
-                .is_some_and(|currency| !same(&currency.text, own))
+                .is_some_and(|currency| unit(&currency.text) != unit(own))
                 && trade.price.is_some()
             {
                 trade.price_left_out = true;
-                left_out += 1;
             }
         }
     }
@@ -779,16 +814,12 @@ fn trades_for(
     if fresh.is_empty() {
         return (None, already);
     }
-    if left_out > 0 {
-        let file = fresh
-            .iter()
-            .find_map(|trade| {
-                trade
-                    .currency
-                    .as_ref()
-                    .map(|currency| currency.text.clone())
-            })
-            .unwrap_or_default();
+    if let Some(file) = fresh
+        .iter()
+        .filter(|trade| trade.price_left_out)
+        .find_map(|trade| trade.currency.as_ref())
+        .map(|currency| &currency.text)
+    {
         doubts.push(format!(
             "The file prices this in {file}, and the holding is quoted in {}. The price is left out rather than converted, and so are the fees.",
             holding.currency.as_deref().unwrap_or("")
@@ -828,4 +859,101 @@ fn trades_for(
         }),
         already,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::intake::{Outcome, understand};
+
+    fn holding(name: &str, ticker: &str, currency: &str) -> Holding {
+        Holding {
+            id: "pos_one".into(),
+            name: Some(name.into()),
+            ticker: Some(ticker.into()),
+            class: "Stocks".into(),
+            quantity: 10.0,
+            purchases: vec![Bought {
+                date: NaiveDate::from_ymd_opt(2026, 1, 5),
+                quantity: 10.0,
+                price: Some(100.0),
+            }],
+            currency: Some(currency.into()),
+        }
+    }
+
+    fn ledger(file: &str, holding: Holding) -> Ledger {
+        match understand(file.as_bytes()) {
+            Outcome::Read { reading, .. } => {
+                assert!(reading.aside.is_empty(), "{:?}", reading.aside);
+                reconcile(&reading, &[holding])
+            }
+            other => panic!("should read: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_holding_is_matched_only_as_surely_as_its_least_certain_row() {
+        // The first row names the ticker; the second is this holding by its name alone.
+        let ledger = ledger(
+            "Date;Type;Name;Ticker;Quantity;Price\n\
+             2026-02-02;Buy;Nordic Timber;NTMB;1;10.50\n\
+             2026-02-03;Buy;Nordic Timber Holding;;2;10.50\n",
+            holding("Nordic Timber", "NTMB", "EUR"),
+        );
+        assert_eq!(ledger.proposals.len(), 1);
+        assert!(
+            !ledger.proposals[0].in_all,
+            "a name match is never taken unseen"
+        );
+        assert!(ledger.proposals[0].doubts[0].contains("Matched by name only"));
+    }
+
+    #[test]
+    fn pounds_are_not_pence() {
+        let price = |quoted: &str, file: &str| {
+            let ledger = ledger(
+                &format!(
+                    "Date;Type;Ticker;Quantity;Price;Currency\n\
+                     2026-02-02;Buy;VOD.L;1;72.50;{file}\n2026-02-03;Buy;VOD.L;2;73.50;{file}\n"
+                ),
+                holding("Vodafone", "VOD.L", quoted),
+            );
+            let Change::Trades { trades, .. } = &ledger.proposals[0].change else {
+                panic!("trades");
+            };
+            trades[0].recorded_price()
+        };
+        assert_eq!(
+            price("GBp", "GBP"),
+            None,
+            "pounds into a holding quoted in pence"
+        );
+        assert_eq!(price("GBP", "GBp"), None, "pence into one quoted in pounds");
+        assert_eq!(price("GBP", "GBX"), None);
+        assert_eq!(price("GBp", "GBX"), Some(72.5), "two ways to write pence");
+        assert_eq!(price("GBp", "GBp"), Some(72.5));
+        assert_eq!(
+            price("EUR", "eur"),
+            Some(72.5),
+            "a code in lower case is the same code"
+        );
+        assert_eq!(
+            price("EUR", "THB"),
+            None,
+            "a currency we don't list is still another one"
+        );
+    }
+
+    #[test]
+    fn a_price_already_on_record_is_not_said_to_be_left_out() {
+        // The dollar row is the purchase on record; only the euro row is new.
+        let ledger = ledger(
+            "Date;Type;Ticker;Quantity;Price;Currency\n\
+             2026-01-05;Buy;SPY;10;110.50;USD\n2026-02-03;Buy;SPY;2;73.50;EUR\n",
+            holding("S&P 500", "SPY", "EUR"),
+        );
+        assert_eq!(ledger.agreed, 1);
+        assert_eq!(ledger.proposals[0].doubts, Vec::<String>::new());
+    }
 }

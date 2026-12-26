@@ -9,7 +9,7 @@ publish = false
 crate-type = ["staticlib"]
 
 [dependencies]
-portfolio_rs = "0.10.1"
+portfolio_rs = "0.11.0"
 rune = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
 rune-fx = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
 stahl = { path = "../.." }
@@ -19,6 +19,15 @@ wgpu = { version = "30", default-features = false, features = ["std", "parking_l
 
 # Its own workspace, so the desktop build and its lockfile don't see it.
 [workspace]
+
+# As in the app's own manifest: file and line for panics, no full debug info, and no object
+# files left behind by each incremental build.
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "packed"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 lto = true

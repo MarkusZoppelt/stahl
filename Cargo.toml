@@ -1,6 +1,6 @@
 [package]
 name = "stahl"
-version = "0.6.0"
+version = "0.7.0"
 description = "Stahl Capital — native desktop app for portfolio_rs"
 authors = ["Markus Zoppelt"]
 license = "MIT"
@@ -21,9 +21,10 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c180
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442", features = ["markdown"] }
 # Rune's effect layers (glow, glass, fills) drawn by the same compositor as the door.
 rune-fx = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
-portfolio_rs = "0.10.1"
+portfolio_rs = "0.11.0"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# An import rewrites the positions file: amounts it does not touch must keep their last digit.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 toml = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "net", "io-util"] }
 semver = "1"
@@ -39,6 +40,16 @@ wgpu = { version = "30", default-features = false, features = ["metal"] }
 
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
 wgpu = { version = "30", default-features = false, features = ["vulkan", "dx12"] }
+
+# Panics and backtraces keep their file and line; nothing here steps through a debugger. Full
+# debug info, and the object files macOS keeps beside each incremental build (unpacked), grew
+# target/ by gigabytes a day; packed gathers what is left into one .dSYM per binary.
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "packed"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 lto = true

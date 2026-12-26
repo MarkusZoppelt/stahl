@@ -87,6 +87,11 @@ for f in screenshots/*.png; do cargo run -q --example demo -- --snap $f --scene 
 for f in ios/screenshots/*.png; do cargo run -q --example demo -- --snap $f --scene phone-$(basename $f .png) --at 2 --size 390x844; done
 ```
 
+`tests/fuzz.rs` feeds seeded random input to the broker file reader, the rebalance plans and the
+whole app. A failure prints the seed that repeats it. It runs a few seeds by default; run more after
+changing any of those: `STAHL_FUZZ=400 cargo test --release --test fuzz`. Change `State` there through
+`Runtime::update`, never directly, or keys reach a view that is no longer there.
+
 Tests must not touch the user's config. `AppState::load_workspace` and `load_simple_file` save it
 to the default location whatever they are given, so never call them. Go through `Backend`, whose
 own versions save where it was told to, on a backend from `demo::backend`.

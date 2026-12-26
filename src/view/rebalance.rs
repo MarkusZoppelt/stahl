@@ -502,12 +502,17 @@ fn plot(s: &State, t: &Theme, classes: &[Class], stacked: bool) -> El {
         el().h(GHOST_H)
             .radius(GHOST_H / 2.0)
             .clip_rounded(GHOST_H / 2.0)
-            .children(classes.iter().enumerate().map(|(index, class)| {
-                el().absolute(0.0, 0.0)
-                    .radius(1.0)
-                    .fill(t.class_color(&class.name).alpha(0.4))
-                    .live_rect(&s.rebalance.ghosts[index])
-            })),
+            .children(
+                classes
+                    .iter()
+                    .zip(&s.rebalance.ghosts)
+                    .map(|(class, ghost)| {
+                        el().absolute(0.0, 0.0)
+                            .radius(1.0)
+                            .fill(t.class_color(&class.name).alpha(0.4))
+                            .live_rect(ghost)
+                    }),
+            ),
     );
     let after = sized(
         el().key("rebalance-plot")
@@ -520,11 +525,11 @@ fn plot(s: &State, t: &Theme, classes: &[Class], stacked: bool) -> El {
                 }
                 s.rebalance.bar_width = rect[2];
             })
-            .children(classes.iter().enumerate().map(|(index, class)| {
+            .children(classes.iter().zip(&s.rebalance.bars).map(|(class, bar)| {
                 el().absolute(0.0, 0.0)
                     .radius(2.0)
                     .fill(t.class_color(&class.name))
-                    .live_rect(s.rebalance.bars[index].smooth(spring(s)))
+                    .live_rect(bar.smooth(spring(s)))
             })),
     );
     let bar_row = |label: &str, bar: El| {
@@ -1300,6 +1305,12 @@ fn move_row(s: &mut State, classes: &[Class], plan: &Plan, index: usize, want: f
 }
 
 // --- Drawing ---
+
+/// Make room for every class there now is. Runs when new figures land, before the view.
+pub fn reserve(s: &mut State) {
+    let count = load_classes(s).len();
+    s.rebalance.reserve(count);
+}
 
 /// Glide the controls to whatever the plan is now, unless a pointer is on one. Runs before
 /// every frame; it costs a hash when nothing changed.

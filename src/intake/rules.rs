@@ -890,10 +890,7 @@ fn shape_of(sheet: &Sheet, mapping: &Mapping, dates_differ: bool) -> (Shape, boo
     let negative = quantity.is_some_and(|column| {
         body(sheet, mapping)
             .filter_map(|record| record.cell(column.index))
-            .any(|cell| {
-                let text = cell.text.trim();
-                text.starts_with('-') || (text.starts_with('(') && text.ends_with(')'))
-            })
+            .any(|cell| text::written(&cell.text).is_some_and(|written| written.negative))
     });
     if negative {
         return (Shape::Transactions, false);
@@ -1116,10 +1113,18 @@ fn entry(record: &Record, mapping: &Mapping, shape: Shape) -> Result<Option<Entr
         })
         .or_else(|| {
             let cell = text_at(record, mapping, Role::Currency)?;
-            text::is_currency_code(&cell.text.to_uppercase()).then(|| Text {
-                text: cell.text.to_uppercase(),
-                at: cell.at,
-            })
+            let upper = cell.text.to_uppercase();
+            // Pence ("GBp") aren't pounds, and a code we don't list ("THB") is still a currency:
+            // both stay as written, so their prices are never taken for another's.
+            if text::is_currency_code(&upper) && cell.text != "GBp" {
+                Some(Text {
+                    text: upper,
+                    at: cell.at,
+                })
+            } else {
+                (cell.text.len() == 3 && cell.text.bytes().all(|b| b.is_ascii_alphabetic()))
+                    .then_some(cell)
+            }
         });
     Ok(Some(Entry {
         line,
@@ -1135,4 +1140,22 @@ fn entry(record: &Record, mapping: &Mapping, shape: Shape) -> Result<Option<Entr
         fees,
         currency,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_minus_is_evidence_of_trades_however_it_is_written() {
+        for sale in ["-2,5", "2,5-", "− 2,5", "(2,5)"] {
+            let file =
+                format!("Datum;Name;Stück;Kurs\n02.02.2026;A;3,5;1,5\n02.02.2026;B;{sale};1,5\n");
+            let sheet = text::sheet(&file).unwrap();
+            let reading = read(&sheet, &map(&sheet));
+            assert_eq!(reading.shape, Shape::Transactions, "{sale}");
+            assert!(!reading.guessed, "{sale}");
+            assert_eq!(reading.entries[1].quantity.value, -2.5, "{sale}");
+        }
+    }
 }

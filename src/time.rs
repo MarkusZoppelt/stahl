@@ -280,7 +280,7 @@ pub fn allocation_on(day: &Day) -> Vec<AllocationItemDto> {
     for held in &day.holdings {
         match classes
             .iter_mut()
-            .find(|item| item.asset_class == held.class)
+            .find(|item| item.asset_class.eq_ignore_ascii_case(&held.class))
         {
             Some(item) => item.value += held.value,
             None => classes.push(AllocationItemDto {
@@ -656,8 +656,9 @@ impl State {
             self.selected = None;
         }
         self.time.at = Some(index);
+        // The outlook is only drawn today, and is drawn up again on the way back: simulating it
+        // for every day a drag passes would drop frames.
         self.place_head();
-        self.refresh_outlook();
     }
 
     /// Move `steps` recorded days through time: negative is back. Stops at the first recorded
@@ -822,6 +823,21 @@ mod tests {
         assert_eq!(allocation[0].asset_class, "Stocks");
         let shares: f64 = allocation.iter().map(|item| item.percent).sum();
         assert!((shares - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_class_spelled_two_ways_is_one_class() {
+        let day = day(
+            "2026-10-02",
+            vec![
+                held("a", "Stocks", 1.0, Some(75.0), 75.0),
+                held("b", "stocks", 1.0, Some(25.0), 25.0),
+            ],
+        );
+        let allocation = allocation_on(&day);
+        assert_eq!(allocation.len(), 1);
+        assert_eq!(allocation[0].asset_class, "Stocks");
+        assert_eq!(allocation[0].percent, 100.0);
     }
 
     #[test]

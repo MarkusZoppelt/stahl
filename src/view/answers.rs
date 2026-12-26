@@ -179,11 +179,9 @@ pub fn classes(s: &State, query: &str) -> Vec<Answer> {
                 value: s.money(item.value),
                 signed: None,
                 share: Some(item.percent),
-                today: change_of(
-                    s.positions
-                        .iter()
-                        .filter(|position| position.asset_class == item.asset_class),
-                ),
+                today: change_of(s.positions.iter().filter(|position| {
+                    position.asset_class.eq_ignore_ascii_case(&item.asset_class)
+                })),
             },
             command: Command::Go(Page::Allocation),
             class: Some(item.asset_class.clone()),
@@ -374,6 +372,13 @@ mod tests {
         assert!((stocks[0].figure.today.unwrap() - 10.0).abs() < 1e-9);
         assert_eq!(stocks[0].command, Command::Go(Page::Allocation));
         assert_eq!(stocks[0].class.as_deref(), Some("Stocks"));
+
+        // portfolio_rs counts "stocks" into the "Stocks" row, so its change belongs there too:
+        // 210 now against 200.
+        state
+            .positions
+            .push(position("stocks", Some("VTI"), 100.0, Some(0.0)));
+        assert!((classes(&state, "sto")[0].figure.today.unwrap() - 5.0).abs() < 1e-9);
 
         state.positions[0].day_change_percent = None;
         assert_eq!(

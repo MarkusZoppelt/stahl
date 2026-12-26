@@ -773,9 +773,9 @@ dependencies = [
 
 [[package]]
 name = "chrono"
-version = "0.4.45"
+version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
+checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
  "js-sys",
@@ -3391,9 +3391,9 @@ dependencies = [
 
 [[package]]
 name = "portfolio_rs"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "657a2bdc5b5a7ae11a73dee8908da41b3cce3c4b247fd36e1e87ee48b0719938"
+checksum = "0d735560c507bdd0e3414786c36e54e45920160830b64702bcd86460367c4708"
 dependencies = [
  "axum",
  "chrono",
@@ -5169,7 +5169,7 @@ dependencies = [
 
 [[package]]
 name = "stahl"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "portfolio_rs",
@@ -5522,9 +5522,9 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.54.1"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "bytes",
  "libc",
