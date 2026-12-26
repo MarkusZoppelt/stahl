@@ -1504,11 +1504,15 @@ impl Backend {
 
     /// Validate `toml` and make it the active policy.
     pub async fn set_policy_from_toml(&self, toml: &str) -> BackendResult<Policy> {
+        let assumptions = Assumptions::from_policy_toml(toml);
+        if let Some(why) = assumptions.refused.first() {
+            return Err(why.clone());
+        }
         self.state
             .set_policy_from_toml(toml)
             .await
             .map_err(report)?;
-        self.set_outlook(Assumptions::from_policy_toml(toml));
+        self.set_outlook(assumptions);
         self.state
             .policy()
             .await
@@ -2753,5 +2757,21 @@ mod tests {
             history.points[0].date,
             format!("{}-12-31", today.year() - 1)
         );
+    }
+
+    #[test]
+    fn a_policy_with_a_return_of_600_percent_is_not_saved() {
+        let runtime = Runtime::new().unwrap();
+        let dir = TempDir::new().unwrap();
+        let workspace = dir.path().join("workspace");
+        demo::seed_workspace(&workspace);
+        let policy = workspace.join("portfolio/policy.toml");
+        let text = fs::read_to_string(&policy).unwrap();
+        let backend = demo::backend(dir.path(), Some(&workspace), runtime.handle().clone());
+        runtime.block_on(backend.startup(None)).unwrap();
+        let wrong = format!("{text}\n[outlook.assumptions.Stocks]\nreturn = 6\n");
+        let error = runtime.block_on(backend.save_policy(wrong)).unwrap_err();
+        assert!(error.contains("Write 6% as 0.06"), "{error}");
+        assert_eq!(fs::read_to_string(&policy).unwrap(), text);
     }
 }

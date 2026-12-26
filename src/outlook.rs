@@ -75,6 +75,8 @@ pub struct Used {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Assumptions {
     overrides: Vec<(String, Override)>,
+    /// What was too large to be meant, said to the owner. The bank's assumption stands for it.
+    pub refused: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -98,6 +100,20 @@ impl Assumptions {
             return Self::default();
         };
         let mut overrides = Vec::new();
+        let mut refused = Vec::new();
+        // `6` was meant as 6%, and would be 600%.
+        let mut plausible = |name: &str, key: &str, value: Option<f64>| {
+            let value = value?;
+            if value >= 1.0 {
+                refused.push(format!(
+                    "The policy's {key} for {name} is {value}, which would be {:.0}% a year. \
+                     Write 6% as 0.06.",
+                    value * 100.0
+                ));
+                return None;
+            }
+            Some(value)
+        };
         for (name, entry) in table {
             let Some(entry) = entry.as_table() else {
                 continue;
@@ -106,6 +122,8 @@ impl Assumptions {
                 number(entry.get("return")).filter(|value| value.is_finite() && *value > -1.0);
             let volatility =
                 number(entry.get("volatility")).filter(|value| value.is_finite() && *value >= 0.0);
+            let annual_return = plausible(name, "return", annual_return);
+            let volatility = plausible(name, "volatility", volatility);
             if annual_return.is_none() && volatility.is_none() {
                 continue;
             }
@@ -118,7 +136,7 @@ impl Assumptions {
             ));
         }
         overrides.sort_by(|(a, _), (b, _)| a.cmp(b));
-        Self { overrides }
+        Self { overrides, refused }
     }
 
     /// What to assume for `asset_class`, and whether the owner set it.
@@ -148,7 +166,7 @@ impl Assumptions {
     }
 }
 
-/// A number from the policy, whether it was written as `0.06` or as `6`.
+/// A number from the policy, whether it was written as `0.0` or as `0`.
 fn number(value: Option<&toml::Value>) -> Option<f64> {
     let value = value?;
     value
@@ -615,5 +633,24 @@ mod tests {
     fn the_fan_starts_at_the_total_with_an_overdrawn_account_in_it() {
         let outlook = simulate(&inputs(&[("Stocks", 120.0), ("Cash", -20.0)], 0.0, 1));
         close(outlook.months[0].median, 100.0);
+    }
+
+    #[test]
+    fn a_percentage_written_whole_is_refused_and_not_a_sixfold_year() {
+        let assumptions = Assumptions::from_policy_toml(
+            "[outlook.assumptions.Stocks]\nreturn = 6\nvolatility = 0.2\n\n\
+             [outlook.assumptions.Bonds]\nvolatility = 5.0\n",
+        );
+        let (stocks, _) = assumptions.for_class("Stocks");
+        close(stocks.annual_return, 0.05);
+        close(stocks.volatility, 0.2);
+        assert_eq!(assumptions.for_class("Bonds"), (DEFAULTS[1].1, false));
+        assert_eq!(assumptions.refused.len(), 2);
+        assert!(
+            assumptions
+                .refused
+                .iter()
+                .any(|why| why.contains("return for Stocks is 6, which would be 600% a year"))
+        );
     }
 }
