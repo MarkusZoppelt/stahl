@@ -989,8 +989,8 @@ impl Backend {
                 return;
             }
             *self.state.workspace_dir.write().await = Some(dir.clone());
-            if let Err(error) = self.state.load_policy(None).await {
-                eprintln!("Warning: failed to auto-load workspace policy: {error:#}");
+            if let Err(error) = self.load_policy().await {
+                eprintln!("Warning: failed to auto-load workspace policy: {error}");
             }
         } else if let Some(file) = config.effective_portfolio_file()
             && Path::new(&file).exists()
@@ -2657,5 +2657,26 @@ mod tests {
         let series = series_from(&points[..2]);
         assert_eq!(series[0].values, [20.0, 20.5]);
         assert!(!series[0].priced);
+    }
+
+    #[test]
+    fn reopening_a_workspace_reads_its_outlook_assumptions() {
+        let runtime = Runtime::new().unwrap();
+        let dir = TempDir::new().unwrap();
+        let workspace = dir.path().join("workspace");
+        demo::seed_workspace(&workspace);
+        let policy = workspace.join("portfolio/policy.toml");
+        let text = fs::read_to_string(&policy).unwrap();
+        fs::write(
+            &policy,
+            format!("{text}\n[outlook.assumptions.Stocks]\nreturn = 0.01\n"),
+        )
+        .unwrap();
+        let backend = demo::backend(dir.path(), Some(&workspace), runtime.handle().clone());
+        runtime.block_on(backend.startup(None)).unwrap();
+        assert!(runtime.block_on(backend.policy()).is_some());
+        let (stocks, from_policy) = backend.outlook_assumptions().for_class("Stocks");
+        assert!(from_policy);
+        assert_eq!(stocks.annual_return, 0.01);
     }
 }
