@@ -453,7 +453,14 @@ pub fn statement_on(facts: &PastFacts) -> Statement {
     }
 
     // Where the day sits among those recorded.
-    let lowest = facts.days.iter().all(|other| other.total >= total);
+    let others = || {
+        facts
+            .days
+            .iter()
+            .map(|other| other.total)
+            .chain(facts.today_total)
+    };
+    let lowest = others().all(|other| other >= total) && others().any(|other| other > total);
     let highest_then = facts.days[..facts.index]
         .iter()
         .all(|other| other.total < total)
@@ -920,5 +927,44 @@ mod tests {
         ]);
         let dates: Vec<String> = days.iter().map(|day| day.date.to_string()).collect();
         assert_eq!(dates, ["2026-10-02", "2026-10-03"]);
+    }
+
+    #[test]
+    fn a_day_is_the_lowest_only_if_today_is_not_lower() {
+        let days: Vec<Day> = (1..=8)
+            .map(|at| {
+                let value = if at == 3 { 900.0 } else { 1000.0 };
+                day(
+                    &format!("2026-10-{at:02}"),
+                    vec![held("a", "Stocks", 1.0, None, value)],
+                )
+            })
+            .collect();
+        let said = |days: &[Day], today_total: f64| {
+            statement_on(&PastFacts {
+                days,
+                index: 2,
+                positions: &[],
+                today_total: Some(today_total),
+                today: NaiveDate::from_ymd_opt(2026, 10, 9).unwrap(),
+                currency: "EUR",
+                hidden: false,
+            })
+            .text
+        };
+        assert!(said(&days, 950.0).contains("lowest value"));
+        let lower = said(&days, 800.0);
+        assert!(lower.contains("Today it stands €100 lower."), "{lower}");
+        assert!(!lower.contains("lowest value"), "{lower}");
+        // Where nothing ever moved, no day is the lowest.
+        let flat: Vec<Day> = (1..=8)
+            .map(|at| {
+                day(
+                    &format!("2026-10-{at:02}"),
+                    vec![held("c", "Cash", 500.0, None, 500.0)],
+                )
+            })
+            .collect();
+        assert!(!said(&flat, 500.0).contains("lowest value"));
     }
 }
