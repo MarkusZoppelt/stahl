@@ -1700,6 +1700,25 @@ impl State {
         self.optional_money(facts::value_of(position))
     }
 
+    /// The holdings left out of the total because they have no price, as "Bitcoin has" or
+    /// "Bitcoin and 2 more have".
+    pub fn unpriced(&self) -> Option<String> {
+        let mut missing = self
+            .positions
+            .iter()
+            .filter(|position| facts::value_of(position).is_none());
+        let first = missing.next()?;
+        let name = first
+            .name
+            .as_deref()
+            .or(first.ticker.as_deref())
+            .unwrap_or("a holding");
+        Some(match missing.count() {
+            0 => format!("{name} has"),
+            more => format!("{name} and {more} more have"),
+        })
+    }
+
     fn quote(&self, position: &PositionDto) -> Option<&Quote> {
         // The positions and quotes are read one after the other, so check they still line up:
         // better no currency than another holding's.

@@ -389,6 +389,30 @@ fn a_missing_rate_leaves_the_holding_out_on_both_sides() {
     assert!(state.prepared().matters.is_empty());
 }
 
+#[test]
+fn no_trades_are_shown_while_a_holding_has_no_rate() {
+    let shows = |quotes: &str, page: Page, key: &str| {
+        let mut app = open(quotes, EVERY_CLASS);
+        app.rt.update(|state, _| state.navigate(page));
+        app.rt.state.settle();
+        app.rt.frame(1.0 / 60.0);
+        app.rt
+            .elements()
+            .iter()
+            .any(|element| element.key.as_deref() == Some(key))
+    };
+    let missing = QUOTES.replace("EURUSD=X", "EURXXX=X");
+    for (page, note) in [
+        (Page::Rebalance, "rebalance-unpriced"),
+        (Page::Review, "review-unpriced"),
+    ] {
+        assert!(shows(&missing, page, note), "{note}");
+        assert!(!shows(QUOTES, page, note), "{note} with every price");
+    }
+    assert!(shows(QUOTES, Page::Rebalance, "rebalance-rail"));
+    assert!(!shows(&missing, Page::Rebalance, "rebalance-rail"));
+}
+
 /// A hundred shares at 200p three days ago, and what the week reads with `position` today.
 fn week_of(position: &str) -> History {
     sandboxed();

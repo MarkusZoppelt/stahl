@@ -72,7 +72,16 @@ pub fn review(s: &State, t: &Theme) -> El {
     let mut page = col()
         .w_full()
         .gap(16.0)
-        .children(ui::status(&s.review, "Reviewing…", t));
+        .children(ui::status(&s.review, "Reviewing…", t))
+        .children(s.unpriced().map(|missing| {
+            ui::notice(
+                format!(
+                    "The shares below leave something out: {missing} no price or exchange rate."
+                ),
+                t,
+            )
+            .key("review-unpriced")
+        }));
     let Some(review) = &s.review.data else {
         return page;
     };
@@ -250,6 +259,25 @@ pub fn rebalance(s: &State, t: &Theme, cx: &Cx<State>) -> El {
         .w_full()
         .gap(16.0)
         .children(ui::status(&s.simulation, "Simulating…", t));
+    // Every share is off while a holding is missing from the total, and so is every trade.
+    if let Some(missing) = s.unpriced() {
+        return page
+            .child(
+                ui::notice(
+                    format!(
+                        "No trades are worked out while {missing} no price or exchange rate: every \
+                     share would be wrong."
+                    ),
+                    t,
+                )
+                .key("rebalance-unpriced"),
+            )
+            .child(row().w_full().justify_end().child(ui::refresh_button(
+                "refresh-simulation",
+                State::refresh_rebalance,
+                t,
+            )));
+    }
     let Some(simulation) = &s.simulation.data else {
         return page;
     };
