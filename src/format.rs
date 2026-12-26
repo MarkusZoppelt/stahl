@@ -40,9 +40,29 @@ fn group_thousands(digits: &str) -> String {
     out
 }
 
+/// Whether amounts in a currency have a smaller unit. Nobody is paid half a yen.
+fn has_cents(code: &str) -> bool {
+    !matches!(code, "JPY" | "KRW" | "VND")
+}
+
 /// `-€8,878.50`
 pub fn currency(value: f64, code: &str) -> String {
-    with_prefix(value, &currency_symbol(code))
+    if has_cents(code) {
+        with_prefix(value, &currency_symbol(code))
+    } else {
+        with_prefix(value.round(), &currency_symbol(code))
+            .trim_end_matches(".00")
+            .to_string()
+    }
+}
+
+/// A price per share. It keeps its decimals where [`currency`] has none: shares trade in half yen.
+pub fn price(value: f64, code: &str) -> String {
+    if value.fract() == 0.0 {
+        currency(value, code)
+    } else {
+        with_prefix(value, &currency_symbol(code))
+    }
 }
 
 /// `-8,878.50`, for an amount whose currency isn't known.
@@ -84,7 +104,7 @@ pub const HIDDEN: &str = "••••••";
 /// `+€12.00`, for changes where the direction matters.
 pub fn signed_currency(value: f64, code: &str) -> String {
     let formatted = currency(value, code);
-    if value >= 0.005 {
+    if value >= if has_cents(code) { 0.005 } else { 0.5 } {
         format!("+{formatted}")
     } else {
         formatted
@@ -254,5 +274,16 @@ mod tests {
         assert_eq!(percent(-0.004), "+0.00%", "a zero is never a loss");
         assert_eq!(optional_percent(None), "-");
         assert_eq!(optional_percent(Some(2.0)), "+2.00%");
+    }
+
+    #[test]
+    fn a_currency_without_cents_shows_none() {
+        assert_eq!(currency(1_234.0, "JPY"), "¥1,234");
+        assert_eq!(currency(-1_999.6, "JPY"), "-¥2,000");
+        assert_eq!(currency(-0.4, "KRW"), "₩0");
+        assert_eq!(signed_currency(0.4, "JPY"), "¥0");
+        assert_eq!(signed_currency(100.0, "VND"), "+₫100");
+        assert_eq!(price(2_850.0, "JPY"), "¥2,850");
+        assert_eq!(price(2_850.5, "JPY"), "¥2,850.50");
     }
 }

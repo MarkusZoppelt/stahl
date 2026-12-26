@@ -354,7 +354,7 @@ impl Record {
                 match price.filter(|_| !hidden) {
                     Some(price) => format!(
                         "First bought on {day}, at {} each.",
-                        format::currency(price, code)
+                        format::price(price, code)
                     ),
                     None => format!("First bought on {day}."),
                 }

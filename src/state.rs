@@ -1718,7 +1718,7 @@ impl State {
             .quote(position)
             .and_then(|quote| quote.currency.as_ref())
         {
-            Some(currency) => format::currency(value, currency),
+            Some(currency) => format::price(value, currency),
             None => format::amount(value),
         }
     }
