@@ -1178,11 +1178,12 @@ impl Backend {
         let (mut points, _skipped) = path.as_deref().map(snapshots::read).unwrap_or_default();
 
         // Stored snapshots may predate a change of base currency; those totals
-        // are not comparable, so history stops there.
+        // are not comparable, so history stops there. An incomplete one is no baseline either.
         let portfolio = self.state.portfolio().await;
         let today = self.today_point(&portfolio).await;
-        points
-            .retain(|point| point.base_currency == today.base_currency && point.date < today.date);
+        points.retain(|point| {
+            point.complete && point.base_currency == today.base_currency && point.date < today.date
+        });
         points.push(today);
 
         let start = period.start(Local::now().date_naive());
@@ -2678,5 +2679,48 @@ mod tests {
         let (stocks, from_policy) = backend.outlook_assumptions().for_class("Stocks");
         assert!(from_policy);
         assert_eq!(stocks.annual_return, 0.01);
+    }
+
+    /// The demo's workspace with these valuations for its history, opened.
+    fn with_history(
+        runtime: &Runtime,
+        dir: &TempDir,
+        points: impl IntoIterator<Item = (i64, f64, bool)>,
+    ) -> Backend {
+        let workspace = dir.path().join("workspace");
+        demo::seed_workspace(&workspace);
+        let today = Local::now().date_naive();
+        let lines: String = points
+            .into_iter()
+            .map(|(days_ago, total, complete)| {
+                let date = (today - Duration::days(days_ago)).format("%Y-%m-%d");
+                format!(
+                    r#"{{"date":"{date}","baseCurrency":"EUR","positions":[{{"positionId":"pos_cash","kind":"cash","assetClass":"Cash","quantity":{total},"valueBase":{total}}}],"cashBase":{total},"totalBase":{total},"complete":{complete}}}"#
+                ) + "\n"
+            })
+            .collect();
+        fs::write(
+            workspace.join("portfolio/history/main/snapshots.jsonl"),
+            lines,
+        )
+        .unwrap();
+        let backend = demo::backend(dir.path(), Some(&workspace), runtime.handle().clone());
+        runtime.block_on(backend.startup(None)).unwrap();
+        backend
+    }
+
+    #[test]
+    fn an_incomplete_valuation_is_not_a_periods_baseline() {
+        let runtime = Runtime::new().unwrap();
+        let dir = TempDir::new().unwrap();
+        let backend = with_history(
+            &runtime,
+            &dir,
+            [(50, 1_000.0, true), (40, 10.0, false), (5, 2_000.0, true)],
+        );
+        let history = runtime.block_on(backend.history(Period::Month)).unwrap();
+        // The month is measured from the last whole valuation before it, 50 days ago.
+        assert_eq!(history.points.len(), 3);
+        assert_eq!(history.points[0].value, 1_000.0);
     }
 }
