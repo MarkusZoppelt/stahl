@@ -10,8 +10,8 @@ crate-type = ["staticlib"]
 
 [dependencies]
 portfolio_rs = "0.11.0"
-rune = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
-rune-fx = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
+rune-fx = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
 stahl = { path = "../.." }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 # `stahl`'s compositor builds its shader door with Rune's own wgpu, at the same version.
@@ -35,13 +35,10 @@ codegen-units = 1
 
 # BEGIN Rune's patches: written by scripts/update-rune.sh, don't edit by hand.
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "f283329b6dccddb8ba5f14e410a44761e273191f" }
+wgpu = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
 # END Rune's patches.
