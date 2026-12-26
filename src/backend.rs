@@ -414,12 +414,12 @@ impl Quote {
     fn of(position: &PortfolioPosition, base: &str) -> Self {
         // Like portfolio_rs: a holding without a ticker is entered in the base currency, and so
         // is what a live quote that names no currency reports.
-        let in_base = position.get_ticker().is_none() || position.has_market_price();
+        let in_base = position.ticker().is_none() || position.has_market_price();
         Self {
-            ticker: position.get_ticker().map(String::from),
+            ticker: position.ticker().map(String::from),
             currency: position
                 .price_currency()
-                .filter(|_| position.get_ticker().is_some())
+                .filter(|_| position.ticker().is_some())
                 .map(String::from)
                 .or_else(|| in_base.then(|| base.to_string())),
             base_price: position
@@ -1109,15 +1109,15 @@ impl Backend {
         let portfolio = self.state.portfolio().await;
         let base = self.state.currency().await;
         Snapshot {
-            summary: self.state.get_portfolio_summary().await,
-            positions: self.state.get_positions().await,
+            summary: self.state.portfolio_summary().await,
+            positions: self.state.positions().await,
             quotes: portfolio
                 .positions
                 .iter()
                 .map(|position| Quote::of(position, &base))
                 .collect(),
-            allocation: self.state.get_allocation().await,
-            performance: self.state.get_performance().await,
+            allocation: self.state.allocation().await,
+            performance: self.state.performance().await,
             findings: analytics::data_quality(&portfolio),
             network: analytics::network_status(&portfolio).to_string(),
             has_policy: self.state.policy().await.is_some(),
@@ -1269,7 +1269,7 @@ impl Backend {
         };
         let total = performance::total(&effects);
         let market = today.total_base - start.total_base - total.net_contributions;
-        let names = self.state.get_positions().await;
+        let names = self.state.positions().await;
         let leader = effects
             .iter()
             .map(|(id, (_, effect))| (id, effect.market_effect + effect.manual_revaluation))
@@ -1361,7 +1361,7 @@ impl Backend {
         }
         let transactions = analytics::transactions(&portfolio, &base, None);
         let days = record_days(&points, &transactions);
-        let positions = self.state.get_positions().await;
+        let positions = self.state.positions().await;
         let holdings = record_holdings(&positions, &points);
         let policy = self.state.policy().await;
         let allocations = policy
@@ -1539,16 +1539,16 @@ impl Backend {
     // --- Analysis ---
 
     pub async fn briefing(&self) -> BackendResult<Briefing> {
-        let context = self.state.get_context().await.map_err(report)?;
+        let context = self.state.context().await.map_err(report)?;
         Briefing::from_context(&context).map_err(report)
     }
 
     pub async fn review(&self) -> BackendResult<Review> {
-        self.state.get_review().await.map_err(report)
+        self.state.review().await.map_err(report)
     }
 
     pub async fn simulation(&self) -> BackendResult<RebalanceSimulation> {
-        self.state.get_simulation().await.map_err(report)
+        self.state.simulation().await.map_err(report)
     }
 
     pub async fn doctor(&self, dir: String) -> BackendResult<WorkspaceHealth> {
@@ -2603,7 +2603,7 @@ mod tests {
             );
             let positions: Vec<PortfolioPosition> = serde_json::from_str(&positions).unwrap();
             let purchases = positions[0]
-                .get_purchases()
+                .purchases()
                 .iter()
                 .map(|purchase| PurchaseDto {
                     date: purchase.date.clone(),

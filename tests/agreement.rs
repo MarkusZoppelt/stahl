@@ -5,11 +5,12 @@
 
 use std::{env, fs, path::Path, process, sync::Once};
 
+use chrono::{Days, Local};
 use portfolio_rs::{AppConfig, FixtureProvider, services::quotes::AnyProvider, state::AppState};
 use rune::Runtime;
 use stahl::{
     app,
-    backend::{Backend, Period},
+    backend::{Backend, History, Period},
     facts::{self, Value},
     outlook, rebalance,
     rebalance::Class,
@@ -386,4 +387,53 @@ fn a_missing_rate_leaves_the_holding_out_on_both_sides() {
         .unwrap();
     assert!(history.points.is_empty());
     assert!(state.prepared().matters.is_empty());
+}
+
+/// A hundred shares at 200p three days ago, and what the week reads with `position` today.
+fn week_of(position: &str) -> History {
+    sandboxed();
+    let tokio = Tokio::new().unwrap();
+    let dir = TempDir::new().unwrap();
+    let workspace = dir.path().join("workspace");
+    seed(&workspace, EVERY_CLASS);
+    let today = Local::now().date_naive();
+    let history = workspace.join("portfolio/history/main");
+    fs::create_dir_all(&history).unwrap();
+    let stored = r#"{"date":"DATE","baseCurrency":"GBP","positions":[{"positionId":"pos_uk","kind":"market","assetClass":"Stocks","quantity":100.0,"price":200.0,"priceCurrency":"GBp","fxRate":0.01,"valueBase":200.0}],"cashBase":0.0,"totalBase":200.0,"complete":true}"#;
+    let stored = stored.replace("DATE", &(today - Days::new(3)).to_string());
+    fs::write(history.join("snapshots.jsonl"), stored + "\n").unwrap();
+    let position = position.replace("YESTERDAY", &(today - Days::new(1)).to_string());
+    fs::write(workspace.join("positions.json"), position).unwrap();
+    let mut config = AppConfig::default();
+    config.set_workspace(workspace.to_string_lossy().into_owned());
+    let backend = Backend::new(
+        AppState::with_quotes(
+            "GBP".to_string(),
+            AnyProvider::Fixture(Box::new(FixtureProvider::from_json(QUOTES).unwrap())),
+        ),
+        config,
+        Some(dir.path().join("config.yml")),
+        tokio.handle().clone(),
+    );
+    tokio.block_on(backend.startup(None)).unwrap();
+    tokio.block_on(backend.history(Period::Week)).unwrap()
+}
+
+/// Fifty more shares at a flat 200p are £100 paid in. They are not £10,000, and not a gain,
+/// whether or not the purchase has been written down.
+#[test]
+fn shares_added_in_pence_are_paid_in_and_not_gained() {
+    let bought = r#"[{"Id": "pos_uk", "Name": "UK Share", "AssetClass": "Stocks", "Ticker": "UKS.L",
+        "Amount": 150.0, "Purchases": [
+            {"Date": "2024-01-02", "Quantity": 100.0, "Price": 200.0},
+            {"Date": "YESTERDAY", "Quantity": 50.0, "Price": 200.0}]}]"#;
+    let raised = r#"[{"Id": "pos_uk", "Name": "UK Share", "AssetClass": "Stocks", "Ticker": "UKS.L",
+        "Amount": 150.0}]"#;
+    for position in [bought, raised] {
+        let week = week_of(position);
+        close(week.change.unwrap(), 100.0);
+        close(week.net_contributions.unwrap(), 100.0);
+        close(week.market_effect.unwrap(), 0.0);
+        close(week.twr_percent.unwrap(), 0.0);
+    }
 }
