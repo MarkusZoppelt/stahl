@@ -1385,6 +1385,9 @@ impl State {
                 Err(_) => break,
             }
         }
+        if self.settled {
+            crate::view::rebalance::reserve(self);
+        }
     }
 
     /// Runs at the start of every frame. True when something on screen changed.
@@ -4611,5 +4614,20 @@ mod tests {
                 None => assert_eq!(page, Page::Records),
             }
         }
+    }
+
+    #[test]
+    fn figures_that_settle_have_room_on_the_rebalance_page() {
+        let runtime = Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("positions.json");
+        fs::write(&file, demo::POSITIONS).unwrap();
+        let backend = demo::backend(dir.path(), None, runtime.handle().clone());
+        let mut state = State::new(backend, Some(file.to_string_lossy().into_owned()));
+        state.startup();
+        state.settle();
+        assert!(!state.allocation.is_empty());
+        // The view is built from these before the next frame when a key comes first.
+        assert!(state.rebalance.thumbs.len() >= state.allocation.len());
     }
 }
