@@ -810,7 +810,7 @@ fn holding_row(s: &State, position: &PositionDto, face: RowFace<'_>, t: &Theme) 
             )
         }))
         .child(cell(
-            number(s.money(position.value), k.c.text_base),
+            number(s.value_money(position), k.c.text_base),
             true,
             1.0,
         ))
@@ -1358,7 +1358,7 @@ pub fn inspector(s: &State, position: &PositionDto, t: &Theme) -> El {
                         .key("close-inspector"),
                 ),
         )
-        .child(ui::stat("Value", s.money(position.value), None, t))
+        .child(ui::stat("Value", s.value_money(position), None, t))
         .child(
             ui::columns(ui::Room::Wide, [2, 2, 2], 12.0)
                 .flex_wrap()

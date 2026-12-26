@@ -175,6 +175,13 @@ pub fn holding_id(position: &PositionDto) -> String {
         .unwrap_or_else(|| format!("p{}", position.id))
 }
 
+/// What a holding is worth in the base currency, or `None` while it has no price or no exchange
+/// rate. `portfolio_rs` writes that as zero, which is not what it is worth.
+pub fn value_of(position: &PositionDto) -> Option<f64> {
+    let unpriced = position.ticker.is_some() && position.amount != 0.0 && position.value == 0.0;
+    (!unpriced).then_some(position.value)
+}
+
 fn share_of(value: f64, total: f64) -> Option<f64> {
     (total.abs() >= 0.005).then(|| value / total * 100.0)
 }
@@ -200,7 +207,11 @@ pub fn build(input: &Input) -> Table {
         let total = summary.total_value;
         push(
             "total",
-            "The portfolio's total value".to_string(),
+            if summary.complete {
+                "The portfolio's total value".to_string()
+            } else {
+                "The portfolio's total value, without the holdings that have no price".to_string()
+            },
             "Total",
             Value::Money(total),
         );
@@ -421,13 +432,16 @@ pub fn build(input: &Input) -> Table {
             &name,
             Value::Name(name.clone()),
         );
-        add(
-            "value",
-            format!("What {name} is worth"),
-            &name,
-            Value::Money(position.value),
-        );
-        if let Some(share) = share_of(position.value, total) {
+        let value = value_of(position);
+        if let Some(value) = value {
+            add(
+                "value",
+                format!("What {name} is worth"),
+                &name,
+                Value::Money(value),
+            );
+        }
+        if let Some(share) = value.and_then(|value| share_of(value, total)) {
             add(
                 "share",
                 format!("{name}'s share of the portfolio"),
@@ -771,5 +785,29 @@ mod tests {
         assert_eq!(Value::Percent(-0.01).render(false, "EUR"), "0.0%");
         assert_eq!(Value::SignedPercent(-0.01).render(false, "EUR"), "+0.0%");
         assert_eq!(Value::SignedPercent(-0.06).render(false, "EUR"), "-0.1%");
+    }
+
+    #[test]
+    fn a_holding_with_no_price_has_no_value_to_quote() {
+        let mut missing = position("Stocks", "gone", 0.0, None);
+        missing.ticker = Some("GONE".to_string());
+        let mut summary = summary(200.0);
+        summary.complete = false;
+        let table = build(&Input {
+            summary: Some(&summary),
+            allocation: &[],
+            positions: &[missing, position("Stocks", "here", 160.0, None)],
+            review: None,
+            change: None,
+            policy_name: None,
+            currency: "EUR",
+            today: NaiveDate::from_ymd_opt(2026, 11, 15).unwrap(),
+            hidden: false,
+        });
+        assert!(table.get("holding.gone.name").is_some());
+        assert_eq!(table.get("holding.gone.value"), None);
+        assert_eq!(table.get("holding.gone.share"), None);
+        assert!(table.get("holding.here.value").is_some());
+        assert!(table.get("total").unwrap().label.contains("without"));
     }
 }

@@ -40,7 +40,7 @@ use crate::{
         self, Backend, BackendResult, Briefing, History, OpenDocument, OpenedFolder, Period, Quote,
         Snapshot, WorkspaceField, WorkspaceProblem,
     },
-    format,
+    facts, format,
     intake::{
         self,
         apply::{self as intake_apply, Choice},
@@ -1690,6 +1690,11 @@ impl State {
 
     pub fn optional_money(&self, value: Option<f64>) -> String {
         value.map_or_else(|| "-".to_string(), |value| self.money(value))
+    }
+
+    /// What a holding is worth, or a dash while it has no price.
+    pub fn value_money(&self, position: &PositionDto) -> String {
+        self.optional_money(facts::value_of(position))
     }
 
     fn quote(&self, position: &PositionDto) -> Option<&Quote> {

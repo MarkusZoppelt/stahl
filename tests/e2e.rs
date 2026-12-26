@@ -26,7 +26,7 @@ use portfolio_rs::{
 };
 use rune::{FileDialogKind, Key, KeyEvent, Mods, Runtime, TouchPhase};
 use stahl::{
-    app,
+    app, ask,
     backend::{Backend, Period},
     demo::{self, FakeReleases},
     intake::reconcile::Change,
@@ -1656,6 +1656,20 @@ fn a_holding_nobody_has_priced_shows_no_currency() {
     assert!(app.has_text("0.45 @ 50,000.00"), "the purchase");
     assert!(!app.has_text("€50,000.00"));
     assert!(!app.has_text("$50,000.00"));
+}
+
+#[test]
+fn a_holding_nobody_has_priced_is_not_worth_nothing() {
+    let positions = r#"[
+        {"Id": "pos_btc", "Name": "Bitcoin", "AssetClass": "Crypto", "Ticker": "BTC-USD", "Amount": 0.45},
+        {"Id": "pos_cash", "Name": "Savings", "AssetClass": "Cash", "Amount": 100.0}
+    ]"#;
+    let app = Harness::boot_with_quotes(positions, r#"{"latest": {}}"#);
+    let state = &app.rt.state;
+    assert_eq!(state.value_money(&state.positions[0]), "-");
+    assert_eq!(state.value_money(&state.positions[1]), "€100.00");
+    let said = format!("{:?}", ask::builtin(state, "How is bitcoin doing?"));
+    assert!(said.contains("Bitcoin has no price right now"), "{said}");
 }
 
 #[test]
