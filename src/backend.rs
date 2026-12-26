@@ -527,13 +527,14 @@ impl Period {
         }
     }
 
-    /// The first day of the period, or `None` for all of history.
+    /// The first day of the period, or `None` for all of history. It is measured from the last
+    /// valuation before that day, so a week is today and the six days before it.
     fn start(self, today: NaiveDate) -> Option<NaiveDate> {
         match self {
-            Period::Week => Some(today - Duration::days(7)),
-            Period::Month => Some(today - Duration::days(30)),
+            Period::Week => Some(today - Duration::days(6)),
+            Period::Month => Some(today - Duration::days(29)),
             Period::Ytd => NaiveDate::from_ymd_opt(today.year(), 1, 1),
-            Period::Year => Some(today - Duration::days(365)),
+            Period::Year => Some(today - Duration::days(364)),
             Period::All => None,
         }
     }
@@ -2722,5 +2723,35 @@ mod tests {
         // The month is measured from the last whole valuation before it, 50 days ago.
         assert_eq!(history.points.len(), 3);
         assert_eq!(history.points[0].value, 1_000.0);
+    }
+
+    #[test]
+    fn a_period_is_as_long_as_its_name_says() {
+        let runtime = Runtime::new().unwrap();
+        let dir = TempDir::new().unwrap();
+        // Worth 1,000 plus a euro for each day ago, every day for more than a year.
+        let backend = with_history(
+            &runtime,
+            &dir,
+            (1..=400)
+                .rev()
+                .map(|days| (days, 1_000.0 + days as f64, true)),
+        );
+        for (period, days) in [(Period::Week, 7), (Period::Month, 30), (Period::Year, 365)] {
+            let history = runtime.block_on(backend.history(period)).unwrap();
+            assert_eq!(
+                history.points[0].value,
+                1_000.0 + f64::from(days),
+                "{period:?} is measured from {days} days ago"
+            );
+            assert_eq!(history.points.len(), days as usize + 1);
+        }
+        // This year is measured from the last valuation of the year before.
+        let today = Local::now().date_naive();
+        let history = runtime.block_on(backend.history(Period::Ytd)).unwrap();
+        assert_eq!(
+            history.points[0].date,
+            format!("{}-12-31", today.year() - 1)
+        );
     }
 }
