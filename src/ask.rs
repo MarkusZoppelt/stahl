@@ -427,13 +427,7 @@ pub fn builtin(s: &crate::state::State, question: &str) -> Vec<Block> {
     ) {
         let list = shocks
             .iter()
-            .map(|shock| {
-                if shock.percent < 0.0 {
-                    format!("{} falls {:.0}%", shock.class, -shock.percent)
-                } else {
-                    format!("{} rises {:.0}%", shock.class, shock.percent)
-                }
-            })
+            .map(crate::scenario::Shock::words)
             .collect::<Vec<_>>()
             .join(", ");
         blocks.push(Block::Say {
