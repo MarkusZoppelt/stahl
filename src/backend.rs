@@ -639,13 +639,14 @@ fn record_holdings(positions: &[PositionDto], points: &[HistoryPoint]) -> Vec<re
             let mut purchases: Vec<records::Purchase> = position
                 .purchases
                 .iter()
-                .filter_map(|purchase| {
-                    let date = purchase.date.as_deref().and_then(parse_purchase_date)?;
-                    Some(records::Purchase {
-                        date: date.date_naive(),
-                        quantity: purchase.quantity,
-                        price: purchase.price,
-                    })
+                .map(|purchase| records::Purchase {
+                    date: purchase
+                        .date
+                        .as_deref()
+                        .and_then(parse_purchase_date)
+                        .map(|date| date.date_naive()),
+                    quantity: purchase.quantity,
+                    price: purchase.price,
                 })
                 .collect();
             purchases.sort_by_key(|purchase| purchase.date);
@@ -1723,7 +1724,7 @@ mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
 
-    use portfolio_rs::{doctor::HealthStatus, services::quotes::AnyProvider};
+    use portfolio_rs::{doctor::HealthStatus, services::quotes::AnyProvider, state::PurchaseDto};
     use tempfile::TempDir;
     use tokio::runtime::Runtime;
 
@@ -2566,5 +2567,64 @@ mod tests {
 
         let panicked = backend.run::<(), _>(async { panic!("boom") });
         assert!(runtime.block_on(panicked).is_err());
+    }
+
+    fn holding(id: &str, purchases: Vec<PurchaseDto>) -> PositionDto {
+        PositionDto {
+            id: 0,
+            position_id: Some(id.to_string()),
+            name: Some("Holding".to_string()),
+            ticker: Some("TICK".to_string()),
+            asset_class: "Stocks".to_string(),
+            amount: 1.0,
+            price: 1.0,
+            value: 1.0,
+            pnl: None,
+            pnl_percent: None,
+            day_change_percent: None,
+            average_cost: None,
+            invested: None,
+            purchases,
+        }
+    }
+
+    #[test]
+    fn a_first_purchase_is_not_claimed_when_an_earlier_one_has_no_date() {
+        let first_bought = |purchases: &str| {
+            let positions = format!(
+                r#"[{{"Id":"pos_spy","Name":"S&P 500","AssetClass":"Stocks","Ticker":"SPY","Amount":7.0,"Purchases":[{purchases}]}}]"#
+            );
+            let positions: Vec<PortfolioPosition> = serde_json::from_str(&positions).unwrap();
+            let purchases = positions[0]
+                .get_purchases()
+                .iter()
+                .map(|purchase| PurchaseDto {
+                    date: purchase.date.clone(),
+                    quantity: 1.0,
+                    price: None,
+                    fees: None,
+                })
+                .collect();
+            let holdings = record_holdings(&[holding("pos_spy", purchases)], &[]);
+            records::find(&records::Facts {
+                days: &[records::Day {
+                    date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+                    total: 100.0,
+                    classes: Vec::new(),
+                    flow: 0.0,
+                }],
+                holdings: &holdings,
+                ..records::Facts::default()
+            })
+            .into_iter()
+            .filter(|record| matches!(record.kind, records::Kind::FirstBought { .. }))
+            .count()
+        };
+        assert_eq!(first_bought(r#"{"Date":"2025-03-01","Quantity":2}"#), 1);
+        // The five it held before are on record without a day, as an import leaves them.
+        assert_eq!(
+            first_bought(r#"{"Quantity":5},{"Date":"2025-03-01","Quantity":2}"#),
+            0
+        );
     }
 }

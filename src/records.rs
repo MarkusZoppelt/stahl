@@ -48,7 +48,8 @@ impl Day {
 /// One purchase, as the ledger has it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Purchase {
-    pub date: NaiveDate,
+    /// `None` when the ledger doesn't say, as for what a holding held before an import.
+    pub date: Option<NaiveDate>,
     pub quantity: f64,
     /// The price paid per unit, in the holding's own currency, when the ledger knows it.
     pub price: Option<f64>,
@@ -765,22 +766,27 @@ fn tolerance_run(days: &[&Day], allocations: &[AllocationTarget], records: &mut 
 
 fn first_bought(holdings: &[Holding], records: &mut Vec<Record>) {
     for holding in holdings {
-        let Some(first) = holding
+        // Without a day for every purchase, any of the undated ones may be the first.
+        let bought = holding
             .purchases
             .iter()
-            .min_by_key(|purchase| purchase.date)
+            .filter(|purchase| purchase.quantity > 0.0);
+        let Some((date, first)) = bought
+            .map(|purchase| purchase.date.map(|date| (date, purchase)))
+            .collect::<Option<Vec<_>>>()
+            .and_then(|dated| dated.into_iter().min_by_key(|(date, _)| *date))
         else {
             continue;
         };
         records.push(Record {
-            id: format!("{}:first-bought:{}", date_key(first.date), holding.id),
+            id: format!("{}:first-bought:{}", date_key(date), holding.id),
             kind: Kind::FirstBought {
                 holding: holding.name.clone(),
                 quantity: first.quantity,
                 price: first.price,
                 currency: holding.currency.clone(),
             },
-            date: first.date,
+            date,
             figure: first.price.map(|price| {
                 Figure::Price(Money {
                     amount: price,
@@ -803,7 +809,7 @@ fn doublings(days: &[&Day], holdings: &[Holding], records: &mut Vec<Record>) {
         if holding
             .purchases
             .iter()
-            .any(|purchase| purchase.date >= start)
+            .any(|purchase| purchase.date.is_some_and(|date| date >= start))
         {
             continue;
         }
@@ -1194,12 +1200,12 @@ mod tests {
             currency: Some("USD".to_string()),
             purchases: vec![
                 Purchase {
-                    date: day("2024-01-10"),
+                    date: Some(day("2024-01-10")),
                     quantity: 80.0,
                     price: Some(410.0),
                 },
                 Purchase {
-                    date: day("2025-06-01"),
+                    date: Some(day("2025-06-01")),
                     quantity: 10.0,
                     price: Some(520.0),
                 },
@@ -1240,7 +1246,7 @@ mod tests {
             name: "Bitcoin".to_string(),
             currency: Some("USD".to_string()),
             purchases: vec![Purchase {
-                date: day("2025-01-01"),
+                date: Some(day("2025-01-01")),
                 quantity: 1.0,
                 price: Some(100.0),
             }],
@@ -1540,5 +1546,37 @@ mod tests {
         assert_eq!(run(&[target("stocks", 60.0, Some(5.0))]), 1);
         // The edge of the band is inside it: 60% is exactly five points under 65%.
         assert_eq!(run(&[target("Stocks", 65.0, Some(5.0))]), 1);
+    }
+
+    #[test]
+    fn a_sale_is_not_a_first_purchase() {
+        let holding = Holding {
+            id: "pos_spy".to_string(),
+            name: "S&P 500".to_string(),
+            currency: None,
+            purchases: vec![
+                Purchase {
+                    date: Some(day("2025-01-10")),
+                    quantity: -2.0,
+                    price: Some(500.0),
+                },
+                Purchase {
+                    date: Some(day("2025-06-01")),
+                    quantity: 10.0,
+                    price: Some(520.0),
+                },
+            ],
+            prices: Vec::new(),
+            average_cost: None,
+        };
+        let records = super::find(&Facts {
+            days: &[quiet("2026-03-01", 100_000.0)],
+            holdings: &[holding],
+            currency: "EUR",
+            ..Facts::default()
+        });
+        let bought = of_kind(&records, "A holding");
+        assert_eq!(bought.len(), 1);
+        assert_eq!(bought[0].date, day("2025-06-01"));
     }
 }
