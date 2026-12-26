@@ -25,8 +25,11 @@ use stahl::{
         apply::{self, Choice},
         reconcile::{Bought, Holding, reconcile},
         rules::Reading,
+        text,
     },
-    rebalance::{self, Class, PlaceError},
+    outlook,
+    rebalance::{self, Action, Class, PlaceError},
+    scenario::{self, Shock},
     state::{Page, State},
 };
 use tempfile::TempDir;
@@ -364,6 +367,151 @@ fn a_plan_never_loses_money_or_trades_the_wrong_way() {
                 assert!(classes.iter().all(|class| class.target.is_none()));
             }
             Err(_) => assert!(amount < 0.0),
+        }
+    });
+}
+
+/// An account overdrawn by up to half the portfolio is part of every total.
+#[test]
+fn a_plan_counts_what_is_owed() {
+    seeds(2_000, |rng| {
+        let count = 1 + rng.below(8);
+        let mut classes: Vec<Class> = (0..count)
+            .map(|index| {
+                let class = Class::new(format!("Class {index}"), 1.0 + rng.unit() * 1e5);
+                class.target((rng.unit() * 60.0).round() + 1.0)
+            })
+            .collect();
+        let owned: f64 = classes.iter().map(Class::held_value).sum();
+        let owed = rng.unit() * owned / 2.0;
+        classes.push(Class::new("Cash", -owed).target(10.0).cash());
+        let total = owned - owed;
+        let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * owned;
+
+        let named: f64 = classes.iter().filter_map(|class| class.target).sum();
+        let plan = rebalance::blend(&classes, 1.0);
+        for (class, value) in classes.iter().zip(&plan.values) {
+            let wanted = class.target.unwrap() / named * total;
+            assert!(near(*value, wanted), "{classes:?}\n{plan:?}");
+        }
+        let net: f64 = plan
+            .trades
+            .iter()
+            .map(|trade| match trade.action {
+                Action::Increase => trade.amount,
+                Action::Reduce => -trade.amount,
+            })
+            .sum();
+        // Each trade under a cent is left out.
+        assert!(
+            net.abs() <= 0.01 * classes.len() as f64 + 1e-6 * owned,
+            "{plan:?}"
+        );
+
+        let start: Vec<f64> = classes.iter().map(Class::held_value).collect();
+        let index = rng.below(classes.len());
+        let set = rebalance::set_class(&classes, &start, index, rng.unit() * owned * 1.5);
+        assert!(near(set.iter().sum(), total), "{classes:?}\n{set:?}");
+        assert!(
+            set[count] >= start[count] - 1e-6 * owned,
+            "a debt grew: {classes:?}\n{set:?}"
+        );
+
+        let amount = (rng.unit() * 2.0 - 1.0) * total;
+        if amount.abs() < 0.01 {
+            return;
+        }
+        let placed = rebalance::place(&classes, amount).unwrap();
+        assert!(
+            near(placed.total, total + amount),
+            "{classes:?}\n{placed:?}"
+        );
+    });
+}
+
+/// What a shock leaves is each class's own share of it, and the shares are of the whole.
+#[test]
+fn a_what_if_moves_only_what_it_names() {
+    seeds(2_000, |rng| {
+        let classes: Vec<Class> = (0..1 + rng.below(8))
+            .map(|index| Class::new(format!("Class {index}"), 1.0 + rng.unit() * 1e6))
+            .collect();
+        let at = rng.below(classes.len());
+        let percent = rng.unit() * 250.0 - 150.0;
+        let outcome = scenario::project(&classes, &[Shock::new(classes[at].name.clone(), percent)]);
+        let total: f64 = classes.iter().map(Class::held_value).sum();
+        // Nothing falls by more than all of itself.
+        let change = classes[at].value * percent.max(-100.0) / 100.0;
+        let slack = 1e-9 * total * 10.0;
+        assert!((outcome.change() - change).abs() <= slack, "{outcome:?}");
+        for (index, line) in outcome.lines.iter().enumerate() {
+            assert!(index == at || line.after == line.before);
+        }
+        let shares: f64 = outcome.lines.iter().map(|line| line.before_share).sum();
+        assert!((shares - 100.0).abs() < 1e-6, "{shares}");
+    });
+}
+
+/// The fan is drawn from today's total, in order, and never from a figure that isn't a number.
+#[test]
+fn the_outlook_starts_at_today_and_keeps_its_bands_in_order() {
+    seeds(6, |rng| {
+        let today: Vec<(String, f64)> = ["Stocks", "Bonds", "Crypto", "Cash"]
+            .into_iter()
+            .map(|class| (class.to_string(), (rng.unit() * 1e6).round()))
+            .collect();
+        let total: f64 = today.iter().map(|(_, value)| value).sum();
+        let fan = outlook::simulate(&outlook::Inputs {
+            today,
+            monthly: (rng.unit() * 2_000.0).round(),
+            years: 1 + rng.below(5) as u32,
+            goal: Some(total),
+            shock: None,
+            assumptions: outlook::Assumptions::default(),
+        });
+        assert!((fan.months[0].median - total).abs() < 1e-6 * total.max(1.0));
+        for band in &fan.months {
+            assert!(band.low.is_finite() && band.high.is_finite());
+            assert!(band.low <= band.median + 1e-6 && band.median <= band.high + 1e-6);
+        }
+        assert!((0.0..=1.0).contains(&fan.reached.unwrap()));
+    });
+}
+
+/// A number is read as it was written, in either convention, or not read at all.
+#[test]
+fn a_number_is_never_read_a_thousandfold_wrong() {
+    seeds(5_000, |rng| {
+        let size = 1 + rng.below(9) as u32;
+        let cents = rng.below(10usize.pow(size)) as u64;
+        let places = 1 + rng.below(4);
+        let unit = 10u64.pow(places as u32);
+        let (whole, rest) = (cents / unit, cents % unit);
+        let (group, decimal) =
+            *rng.pick(&[(",", '.'), (".", ','), ("'", '.'), (" ", ','), ("", '.')]);
+        let digits = whole.to_string();
+        let mut grouped = String::new();
+        for (at, digit) in digits.chars().enumerate() {
+            if at > 0 && (digits.len() - at) % 3 == 0 {
+                grouped.push_str(group);
+            }
+            grouped.push(digit);
+        }
+        let body = format!("{grouped}{decimal}{rest:0places$}");
+        let written = text::written(&body).unwrap_or_else(|| panic!("{body}"));
+        let exact = cents as f64 / unit as f64;
+        match text::mark_of(&written.body) {
+            text::Mark::Decimal(mark) => {
+                assert_eq!(mark, decimal, "{body}");
+                let read = text::value(&written, mark).unwrap();
+                assert!(
+                    (read - exact).abs() <= 1e-9 * exact.max(1.0),
+                    "{body} as {read}"
+                );
+            }
+            // Said to be unclear, and only where it is: `1.234`.
+            text::Mark::Either => assert_eq!(places, 3, "{body}"),
+            text::Mark::None => panic!("{body} has a mark"),
         }
     });
 }
