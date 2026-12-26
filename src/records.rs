@@ -13,7 +13,7 @@
 use chrono::{Datelike as _, Months, NaiveDate};
 use portfolio_rs::policy::AllocationTarget;
 
-use crate::format;
+use crate::{format, rebalance::DEFAULT_TOLERANCE};
 
 /// A move smaller than this is a cent, not a move.
 const CENT: f64 = 0.005;
@@ -704,13 +704,12 @@ fn adjacent_months(before: NaiveDate, after: NaiveDate) -> bool {
 fn tolerance_run(days: &[&Day], allocations: &[AllocationTarget], records: &mut Vec<Record>) {
     let bands: Vec<(&str, f64, f64)> = allocations
         .iter()
-        .filter_map(|target| {
-            let tolerance = target.tolerance_percent?;
-            Some((
+        .map(|target| {
+            (
                 target.asset_class.as_str(),
                 target.target_percent,
-                tolerance,
-            ))
+                target.tolerance_percent.unwrap_or(DEFAULT_TOLERANCE),
+            )
         })
         .collect();
     if bands.is_empty() {
@@ -721,7 +720,7 @@ fn tolerance_run(days: &[&Day], allocations: &[AllocationTarget], records: &mut 
             let value: f64 = day
                 .classes
                 .iter()
-                .filter(|(name, _)| name == class)
+                .filter(|(name, _)| name.eq_ignore_ascii_case(class))
                 .map(|(_, value)| value)
                 .sum();
             let share = if day.total.abs() > CENT {
@@ -729,7 +728,8 @@ fn tolerance_run(days: &[&Day], allocations: &[AllocationTarget], records: &mut 
             } else {
                 0.0
             };
-            (share - target).abs() <= *tolerance
+            // The edge is inside, and share * 100 can be a hair past it.
+            (share - target).abs() <= *tolerance + 1e-6
         })
     };
     let mut best: Option<(NaiveDate, NaiveDate, i64)> = None;
@@ -1501,5 +1501,44 @@ mod tests {
                 recovered: None,
             }
         );
+    }
+
+    #[test]
+    fn the_policy_run_judges_every_class_the_policy_names() {
+        let target = |class: &str, percent: f64, tolerance: Option<f64>| AllocationTarget {
+            asset_class: class.to_string(),
+            target_percent: percent,
+            tolerance_percent: tolerance,
+        };
+        let days = [
+            quiet("2026-03-01", 100_000.0),
+            quiet("2026-03-02", 101_000.0),
+        ];
+        let run = |allocations: &[AllocationTarget]| {
+            let records = super::find(&Facts {
+                days: &days,
+                allocations,
+                currency: "EUR",
+                ..Facts::default()
+            });
+            of_kind(&records, "The policy").len()
+        };
+        // Stocks are at 60% and cash at 40%. A target with no tolerance of its own has the
+        // review's five points, so 40% against 10% is outside.
+        assert_eq!(
+            run(&[
+                target("Stocks", 60.0, Some(5.0)),
+                target("Cash", 10.0, None)
+            ]),
+            0
+        );
+        assert_eq!(
+            run(&[target("Stocks", 60.0, None), target("Cash", 40.0, None)]),
+            1
+        );
+        // The review matches class names whatever their case.
+        assert_eq!(run(&[target("stocks", 60.0, Some(5.0))]), 1);
+        // The edge of the band is inside it: 60% is exactly five points under 65%.
+        assert_eq!(run(&[target("Stocks", 65.0, Some(5.0))]), 1);
     }
 }
