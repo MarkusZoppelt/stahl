@@ -316,15 +316,21 @@ fn find(entry: &Entry, holdings: &[Holding]) -> Result<Option<(usize, Match)>, V
         }) {
             return Ok(Some((at, Match::Ticker)));
         }
+        // `BRK.A` and `BRK.B` are two securities, not one on two exchanges.
+        let class = |text: &str| {
+            let suffix = text.trim().rsplit_once('.').map(|(_, suffix)| suffix);
+            suffix
+                .map(str::to_uppercase)
+                .filter(|suffix| matches!(suffix.as_str(), "A" | "B" | "C"))
+        };
         let base = |text: &str| text.split('.').next().unwrap_or(text).trim().to_uppercase();
         let bases: Vec<usize> = holdings
             .iter()
             .enumerate()
             .filter(|(_, holding)| {
-                holding
-                    .ticker
-                    .as_deref()
-                    .is_some_and(|own| base(own) == base(&ticker.text))
+                holding.ticker.as_deref().is_some_and(|own| {
+                    base(own) == base(&ticker.text) && class(own) == class(&ticker.text)
+                })
             })
             .map(|(at, _)| at)
             .collect();
@@ -955,5 +961,19 @@ mod tests {
         );
         assert_eq!(ledger.agreed, 1);
         assert_eq!(ledger.proposals[0].doubts, Vec::<String>::new());
+    }
+
+    #[test]
+    fn share_classes_are_not_exchanges() {
+        let matched = |file: &str, own: &str| {
+            let text = format!("Date;Type;Ticker;Quantity;Price\n2026-02-02;Buy;{file};1;72.50\n");
+            let ledger = ledger(&text, holding("Berkshire", own, "USD"));
+            matches!(ledger.proposals[0].change, Change::Trades { .. })
+        };
+        assert!(!matched("BRK.B", "BRK.A"));
+        assert!(!matched("BRK", "BRK.B"));
+        assert!(matched("BRK.B", "brk.b"));
+        assert!(matched("VWCE", "VWCE.DE"));
+        assert!(matched("VOD", "VOD.L"));
     }
 }
