@@ -629,6 +629,34 @@ fn record_days(points: &[HistoryPoint], transactions: &[Transaction]) -> Vec<rec
     days
 }
 
+/// The prices the snapshots recorded for a holding, oldest first, and the currency they are in.
+///
+/// Only prices in its latest currency: a holding quoted in pounds and later in pence didn't rise a
+/// hundredfold. A price that names no currency is taken to be in that one.
+fn prices_of<'a>(
+    points: &'a [HistoryPoint],
+    id: &str,
+) -> (Vec<(&'a HistoryPoint, f64)>, Option<String>) {
+    let recorded: Vec<(&HistoryPoint, f64, Option<&str>)> = points
+        .iter()
+        .filter_map(|point| {
+            let position = point
+                .positions
+                .iter()
+                .find(|position| position.position_id == id)?;
+            let price = position.price.filter(|price| price.is_finite())?;
+            Some((point, price, position.price_currency.as_deref()))
+        })
+        .collect();
+    let currency = recorded.iter().rev().find_map(|(.., currency)| *currency);
+    let prices = recorded
+        .iter()
+        .filter(|(.., own)| own.is_none() || *own == currency)
+        .map(|(point, price, _)| (*point, *price))
+        .collect();
+    (prices, currency.map(str::to_string))
+}
+
 /// The holdings today, with their purchases and the prices the snapshots recorded for them.
 fn record_holdings(positions: &[PositionDto], points: &[HistoryPoint]) -> Vec<records::Holding> {
     positions
@@ -650,26 +678,12 @@ fn record_holdings(positions: &[PositionDto], points: &[HistoryPoint]) -> Vec<re
                 })
                 .collect();
             purchases.sort_by_key(|purchase| purchase.date);
-            let mut prices: Vec<(chrono::NaiveDate, f64)> = Vec::new();
-            let mut currency = None;
-            for point in points {
-                let Some(snapshot) = point
-                    .positions
-                    .iter()
-                    .find(|snapshot| snapshot.position_id == id)
-                else {
-                    continue;
-                };
-                let (Some(date), Some(price)) =
-                    (snapshots::strict_date(&point.date), snapshot.price)
-                else {
-                    continue;
-                };
-                if price.is_finite() && price > 0.0 {
-                    prices.push((date, price));
-                    currency = snapshot.price_currency.clone().or(currency);
-                }
-            }
+            let (prices, currency) = prices_of(points, &id);
+            let prices = prices
+                .into_iter()
+                .filter(|(_, price)| *price > 0.0)
+                .filter_map(|(point, price)| Some((snapshots::strict_date(&point.date)?, price)))
+                .collect();
             Some(records::Holding {
                 id,
                 name,
@@ -809,17 +823,8 @@ fn series_from(points: &[HistoryPoint]) -> Vec<HoldingSeries> {
     }
     ids.into_iter()
         .filter_map(|id| {
-            let prices: Vec<f64> = points
-                .iter()
-                .filter_map(|point| {
-                    point
-                        .positions
-                        .iter()
-                        .find(|position| position.position_id == id)
-                        .and_then(|position| position.price)
-                })
-                .filter(|price| price.is_finite())
-                .collect();
+            let (prices, _) = prices_of(points, &id);
+            let prices: Vec<f64> = prices.into_iter().map(|(_, price)| price).collect();
             if prices.len() >= 2 {
                 return Some(HoldingSeries {
                     position_id: id,
@@ -2626,5 +2631,31 @@ mod tests {
             first_bought(r#"{"Quantity":5},{"Date":"2025-03-01","Quantity":2}"#),
             0
         );
+    }
+
+    #[test]
+    fn prices_in_pounds_and_in_pence_are_never_one_line() {
+        let priced = |date: &str, price: f64, currency: &str, value: f64| -> HistoryPoint {
+            serde_json::from_str(&format!(
+                r#"{{"date":"{date}","baseCurrency":"GBP","positions":[{{"positionId":"a","kind":"market","assetClass":"Stocks","quantity":10.0,"price":{price},"priceCurrency":"{currency}","valueBase":{value}}}],"cashBase":0.0,"totalBase":{value}}}"#
+            ))
+            .unwrap()
+        };
+        let points = [
+            priced("2026-03-01", 2.0, "GBP", 20.0),
+            priced("2026-03-02", 205.0, "GBp", 20.5),
+            priced("2026-03-03", 210.0, "GBp", 21.0),
+        ];
+        // 2.00 pounds to 205 pence is a rise of 2.5%, not a hundredfold.
+        let held = record_holdings(&[holding("a", Vec::new())], &points);
+        let prices: Vec<f64> = held[0].prices.iter().map(|(_, price)| *price).collect();
+        assert_eq!(prices, [205.0, 210.0]);
+        let series = series_from(&points);
+        assert_eq!(series[0].values, [205.0, 210.0]);
+        assert!(series[0].priced);
+        // One price in pence is no line, so the value in the base currency is.
+        let series = series_from(&points[..2]);
+        assert_eq!(series[0].values, [20.0, 20.5]);
+        assert!(!series[0].priced);
     }
 }
