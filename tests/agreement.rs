@@ -461,3 +461,40 @@ fn shares_added_in_pence_are_paid_in_and_not_gained() {
         close(week.twr_percent.unwrap(), 0.0);
     }
 }
+
+/// A debt has a history like any other holding: the total, and the change since.
+#[test]
+fn an_overdrawn_account_keeps_its_history() {
+    sandboxed();
+    let tokio = Tokio::new().unwrap();
+    let dir = TempDir::new().unwrap();
+    let workspace = dir.path().join("workspace");
+    seed(&workspace, EVERY_CLASS);
+    let today = Local::now().date_naive();
+    let history = workspace.join("portfolio/history/main");
+    fs::create_dir_all(&history).unwrap();
+    // The fund stood at 290 three days ago, and the account was as overdrawn as it is now.
+    let stored = r#"{"date":"DATE","baseCurrency":"EUR","positions":[{"positionId":"pos_house","kind":"manual","assetClass":"Real Estate","quantity":290.0,"price":null,"priceCurrency":null,"fxRate":null,"valueBase":290.0},{"positionId":"pos_debt","kind":"cash","assetClass":"Cash","quantity":-200.0,"price":null,"priceCurrency":null,"fxRate":null,"valueBase":-200.0}],"cashBase":-200.0,"totalBase":90.0,"complete":true}"#;
+    let stored = stored.replace("DATE", &(today - Days::new(3)).to_string());
+    fs::write(history.join("snapshots.jsonl"), stored + "\n").unwrap();
+    let positions = r#"[
+        {"Id": "pos_house", "Name": "House Fund", "AssetClass": "Real Estate", "Amount": 300.0},
+        {"Id": "pos_debt", "Name": "Current Account", "AssetClass": "Cash", "Amount": -200.0}]"#;
+    fs::write(workspace.join("positions.json"), positions).unwrap();
+    let mut config = AppConfig::default();
+    config.set_workspace(workspace.to_string_lossy().into_owned());
+    let backend = Backend::new(
+        AppState::with_quotes(
+            "EUR".to_string(),
+            AnyProvider::Fixture(Box::new(FixtureProvider::from_json(QUOTES).unwrap())),
+        ),
+        config,
+        Some(dir.path().join("config.yml")),
+        tokio.handle().clone(),
+    );
+    tokio.block_on(backend.startup(None)).unwrap();
+    let week = tokio.block_on(backend.history(Period::Week)).unwrap();
+    let values: Vec<f64> = week.points.iter().map(|point| point.value).collect();
+    assert_eq!(values, [90.0, 100.0]);
+    close(week.change.unwrap(), 10.0);
+}

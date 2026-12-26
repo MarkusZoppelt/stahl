@@ -3923,9 +3923,9 @@ dependencies = [
 
 [[package]]
 name = "portfolio_rs"
-version = "0.12.0"
+version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc09987563eca55c94113a017880518263c796488b9ad73001a9cb5416e79465"
+checksum = "2d9e900d6a8568e31cd3856139a8175b027e69b35540b41da6472e362ec8d97e"
 dependencies = [
  "axum",
  "chrono",
