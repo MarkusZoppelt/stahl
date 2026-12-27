@@ -1,6 +1,6 @@
 [package]
 name = "stahl"
-version = "0.7.0"
+version = "0.8.0"
 description = "Stahl Capital — native desktop app for portfolio_rs"
 authors = ["Markus Zoppelt"]
 license = "MIT"
@@ -21,7 +21,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c180
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442", features = ["markdown"] }
 # Rune's effect layers (glow, glass, fills) drawn by the same compositor as the door.
 rune-fx = { git = "https://github.com/anomalyco/rune", rev = "546198fba313391c6c18072a9392b44876a0f442" }
-portfolio_rs = "0.11.0"
+portfolio_rs = "0.12.1"
 serde = { version = "1", features = ["derive"] }
 # An import rewrites the positions file: amounts it does not touch must keep their last digit.
 serde_json = { version = "1", features = ["float_roundtrip"] }

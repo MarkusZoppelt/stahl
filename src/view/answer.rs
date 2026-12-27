@@ -416,6 +416,12 @@ pub fn plan_block(
     amount: Option<f64>,
     slot: &Slot,
 ) -> El {
+    if let Some(missing) = s.unpriced() {
+        return ui::notice(
+            format!("No trades are worked out while {missing} no price or exchange rate."),
+            t,
+        );
+    }
     let classes = plan::load_classes(s);
     let key = slot.key.clone();
     let dragged = s

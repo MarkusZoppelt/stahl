@@ -473,6 +473,17 @@ fn main() {
                 s.set_theme(ThemeMode::Light);
                 s.settle();
             }),
+            // A holding nobody has a price for: no trades, and which one it is.
+            ("rebalance-unpriced", |s| {
+                scene(s, Page::Rebalance);
+                s.positions[0].price = 0.0;
+                s.positions[0].value = 0.0;
+            }),
+            ("review-unpriced", |s| {
+                scene(s, Page::Review);
+                s.positions[0].price = 0.0;
+                s.positions[0].value = 0.0;
+            }),
             ("rebalance-partway", |s| {
                 scene(s, Page::Rebalance);
                 stahl::view::rebalance::set_blend(s, 0.6);

@@ -23,9 +23,17 @@ impl Shock {
         }
     }
 
+    /// The shock in words: "Crypto falls 50%", "Gold rises 7.5%".
+    pub fn words(&self) -> String {
+        let size = format!("{:.1}", self.percent.abs());
+        let size = size.strip_suffix(".0").unwrap_or(&size);
+        let verb = if self.percent < 0.0 { "falls" } else { "rises" };
+        format!("{} {verb} {size}%", self.class)
+    }
+
     /// What a class worth `value` is worth after this shock.
     fn apply(&self, value: f64) -> f64 {
-        (value * (1.0 + self.percent / 100.0)).max(0.0)
+        value * (1.0 + self.percent / 100.0).max(0.0)
     }
 }
 
@@ -96,68 +104,217 @@ impl Outcome {
     }
 }
 
-/// The shock a question asks for, if it asks for one: "what if crypto halves?", "if stocks fall
-/// 20%", "what if gold doubles". `None` when the question names no class the portfolio has, or no
-/// move. The shock is the question's; everything that follows from it is the app's.
+/// The shocks a question asks for, if it asks for any: "what if crypto halves?", "if stocks fall
+/// 20%", "crypto falls 50% and stocks 20%". Each move belongs to the class it is said of. `None`
+/// when the question names no class the portfolio has, or no move. The shocks are the question's;
+/// everything that follows from them is the app's.
 pub fn asked<'a>(question: &str, classes: impl IntoIterator<Item = &'a str>) -> Option<Vec<Shock>> {
-    let lower = question.to_lowercase();
-    let class = classes
-        .into_iter()
-        .find(|name| name.len() >= 3 && lower.contains(&name.to_lowercase()))?;
-    Some(vec![Shock::new(class, percent_in(&lower)?)])
+    let question = question.to_lowercase();
+    let named = mentions(&question, classes);
+    let moves = moves_in(&question);
+    let mut shocks = Vec::new();
+    // Classes up to here already have their move.
+    let mut taken = 0;
+    for (index, step) in moves.iter().enumerate() {
+        let until = moves.get(index + 1).map_or(question.len(), |next| next.at);
+        let before = named
+            .iter()
+            .rposition(|class| class.start >= taken && class.end <= step.at);
+        let after = named
+            .iter()
+            .position(|class| class.start >= step.at && class.end <= until);
+        // "A 20% fall in stocks" says it of what follows; "stocks fall 20%" of what came before.
+        let Some(found) = (if step.leads {
+            after.or(before)
+        } else {
+            before.or(after)
+        }) else {
+            continue;
+        };
+        // "Stocks and bonds fall 20%" is said of both.
+        let joined = |left: usize| {
+            named[left + 1].start >= named[left].end
+                && question[named[left].end..named[left + 1].start]
+                    .split([' ', ',', '&'])
+                    .all(|word| matches!(word, "" | "and" | "or" | "my" | "the"))
+        };
+        let (mut first, mut last) = (found, found);
+        if Some(found) == before {
+            while first > 0 && named[first - 1].start >= taken && joined(first - 1) {
+                first -= 1;
+            }
+        } else {
+            while last + 1 < named.len() && named[last + 1].end <= until && joined(last) {
+                last += 1;
+            }
+        }
+        taken = named[last].end.max(step.at);
+        shocks.extend(
+            named[first..=last]
+                .iter()
+                .map(|class| Shock::new(class.name, step.percent)),
+        );
+    }
+    (!shocks.is_empty()).then_some(shocks)
 }
 
-/// How far a question says a class moves, in percent: "halves" is -50, "falls 20%" is -20,
-/// "rises 5%" is +5.
-fn percent_in(question: &str) -> Option<f64> {
-    if question.contains("halve") || question.contains("half") {
-        return Some(-50.0);
-    }
-    if question.contains("double") {
-        return Some(100.0);
-    }
-    let words: Vec<&str> = question
-        .split(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '%' | '+' | '-'))
-        .map(|word| word.trim_end_matches(['.', '-']))
-        .filter(|word| !word.is_empty())
+/// Where a question names a class.
+struct Mention<'a> {
+    name: &'a str,
+    start: usize,
+    end: usize,
+}
+
+/// Every class a lower-case question names, in the order it names them. Where one name holds
+/// another ("US Stocks" and "Stocks"), the longer one is meant.
+fn mentions<'a>(question: &str, classes: impl IntoIterator<Item = &'a str>) -> Vec<Mention<'a>> {
+    let mut found: Vec<Mention> = classes
+        .into_iter()
+        .filter(|name| name.len() >= 3)
+        .flat_map(|name| {
+            let lower = name.to_lowercase();
+            question
+                .match_indices(&lower)
+                .map(|(start, text)| Mention {
+                    name,
+                    start,
+                    end: start + text.len(),
+                })
+                .collect::<Vec<_>>()
+        })
         .collect();
-    let number = |word: &str| {
-        word.trim_start_matches(['+', '-'])
-            .trim_end_matches('%')
-            .parse::<f64>()
-            .ok()
-            .filter(|number| number.is_finite() && *number > 0.0)
-    };
-    // A number said to be a percentage first. A bare one may be: "stocks fall 20", but not a
-    // year, or the 500 in a name.
-    let said = words.iter().enumerate().position(|(at, word)| {
-        number(word).is_some()
-            && (word.ends_with('%')
-                || words
-                    .get(at + 1)
-                    .is_some_and(|next| matches!(*next, "percent" | "%")))
+    found.sort_by_key(|class| (class.start, usize::MAX - class.end));
+    let mut end = 0;
+    found.retain(|class| {
+        let apart = class.start >= end;
+        if apart {
+            end = class.end;
+        }
+        apart
     });
-    let at = said.or_else(|| {
-        words
-            .iter()
-            .position(|word| number(word).is_some_and(|number| number <= 100.0))
-    })?;
-    let size = number(words[at])?;
-    let up = if words[at].starts_with('+') {
-        true
-    } else if words[at].starts_with('-') {
-        false
-    } else {
-        // The nearest word for a direction before the number, or the first one after it.
-        words[..at]
-            .iter()
-            .rev()
-            .chain(&words[at + 1..])
-            .find_map(|word| direction(word))
-            .unwrap_or(false)
+    found
+}
+
+/// A move a question names, and where.
+struct Move {
+    at: usize,
+    percent: f64,
+    /// The word for its direction follows it: "a 20% fall".
+    leads: bool,
+}
+
+/// The words of a question and where each begins, keeping what a number is written with.
+fn words_of(question: &str) -> Vec<(usize, &str)> {
+    let bytes = question.as_bytes();
+    let digit = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_digit);
+    let part = |at: usize, c: char| {
+        c.is_alphanumeric()
+            || matches!(c, '.' | '%' | '+' | '-')
+            || (c == ',' && at > 0 && digit(at - 1) && digit(at + 1))
     };
-    // Nothing falls by more than all of itself.
-    Some(if up { size } else { -size.min(100.0) })
+    let mut words = Vec::new();
+    let mut start = None;
+    for (at, c) in question.char_indices().chain([(question.len(), ' ')]) {
+        match start {
+            None if part(at, c) => start = Some(at),
+            Some(from) if !part(at, c) => {
+                let word = question[from..at].trim_end_matches(['.', '-']);
+                if !word.is_empty() {
+                    words.push((from, word));
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    words
+}
+
+/// The number a word writes: "20%", "-7.5", "7,5%", "1,000".
+fn number(word: &str) -> Option<f64> {
+    let digits = word.trim_start_matches(['+', '-']).trim_end_matches('%');
+    let plain = match digits.split_once(',') {
+        Some((_, rest)) if rest.len() == 3 => digits.replace(',', ""),
+        _ => digits.replace(',', "."),
+    };
+    plain
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite() && *number > 0.0)
+}
+
+/// How far a question says things move, in percent: "halves" is -50, "falls 20%" is -20, "rises
+/// 5%" is +5.
+fn moves_in(question: &str) -> Vec<Move> {
+    let words = words_of(question);
+    let word = |at: usize| words.get(at).map_or("", |(_, word)| *word);
+    let is_percent = |at: usize| {
+        number(word(at)).is_some()
+            && (word(at).ends_with('%') || matches!(word(at + 1), "percent" | "%"))
+    };
+    // A number said to be a percentage first, or a word that is a move by itself.
+    let mut found: Vec<usize> = (0..words.len())
+        .filter(|at| {
+            is_percent(*at) || word(*at).starts_with("halv") || word(*at).contains("doubl")
+        })
+        .collect();
+    // "Half" is a move in "cut in half" and "loses half", and not in "half in stocks".
+    if found.is_empty() {
+        found.extend((0..words.len()).find(|at| {
+            word(*at) == "half"
+                && (at
+                    .checked_sub(1)
+                    .is_some_and(|before| matches!(word(before), "in" | "by" | "to" | "worth"))
+                    || words.iter().any(|(_, word)| direction(word).is_some()))
+        }));
+    }
+    // A bare number may be one: "stocks fall 20", but not a year, or the 500 in a name.
+    if found.is_empty() {
+        found.extend(
+            (0..words.len()).find(|at| number(word(*at)).is_some_and(|number| number <= 100.0)),
+        );
+    }
+    let mut moves: Vec<Move> = Vec::new();
+    let mut previous = 0;
+    let mut said: Option<usize> = None;
+    for (index, &at) in found.iter().enumerate() {
+        let next = found.get(index + 1).copied().unwrap_or(words.len());
+        // The nearest word for a direction before the number, or the first one after it, or the
+        // move before it: "crypto falls 50% and stocks 20%".
+        let near = (previous..at)
+            .rev()
+            .chain(at + 1..next)
+            .filter(|each| Some(*each) != said)
+            .find_map(|each| Some((each, direction(word(each))?)));
+        let mut leads = false;
+        let up = if word(at).starts_with('+') {
+            true
+        } else if word(at).starts_with('-') {
+            false
+        } else if let Some((each, up)) = near {
+            said = Some(each);
+            leads = each > at && each <= at + 2;
+            up
+        } else {
+            moves.last().is_some_and(|before| before.percent > 0.0)
+        };
+        let percent = if word(at).starts_with("halv") {
+            -50.0
+        } else if word(at).contains("doubl") {
+            100.0
+        } else {
+            let size = number(word(at)).unwrap_or(50.0);
+            // Nothing falls by more than all of itself.
+            if up { size } else { -size.min(100.0) }
+        };
+        moves.push(Move {
+            at: words[at].0,
+            percent,
+            leads,
+        });
+        previous = at + 1;
+    }
+    moves
 }
 
 /// Whether a word says up (`true`) or down (`false`), if it says either.
@@ -184,7 +341,7 @@ fn share(value: f64, total: f64) -> f64 {
     if total.abs() < 0.005 {
         0.0
     } else {
-        value.max(0.0) / total * 100.0
+        value / total * 100.0
     }
 }
 
@@ -386,5 +543,96 @@ mod tests {
         close(outcome.total_after, 0.0);
         assert_eq!(outcome.percent(), None);
         assert_eq!(outcome.unknown, vec!["Stocks".to_string()]);
+    }
+
+    #[test]
+    fn an_overdrawn_account_is_part_of_the_total() {
+        let classes = [
+            Class::new("Stocks", 120.0),
+            Class::new("Cash", -20.0).cash(),
+        ];
+        let outcome = project(&classes, &[Shock::new("Stocks", -50.0)]);
+        close(outcome.total_before, 100.0);
+        close(outcome.total_after, 40.0);
+        close(outcome.percent().unwrap(), -60.0);
+        close(outcome.lines[0].before_share, 120.0);
+        close(outcome.lines[1].before_share, -20.0);
+    }
+
+    #[test]
+    fn every_move_goes_to_the_class_it_is_said_of() {
+        let classes = ["Stocks", "Bonds", "Gold", "Crypto", "Cash"];
+        let read = |question: &str| -> Option<Vec<(String, f64)>> {
+            asked(question, classes).map(|shocks| {
+                shocks
+                    .into_iter()
+                    .map(|shock| (shock.class, shock.percent))
+                    .collect()
+            })
+        };
+        let is = |question: &str, wanted: &[(&str, f64)]| {
+            let wanted: Vec<(String, f64)> = wanted
+                .iter()
+                .map(|(class, percent)| ((*class).to_string(), *percent))
+                .collect();
+            assert_eq!(read(question), Some(wanted), "{question}");
+        };
+        is(
+            "What if crypto falls 50% and stocks 20%?",
+            &[("Crypto", -50.0), ("Stocks", -20.0)],
+        );
+        is(
+            "What if crypto falls 50% and stocks rise 10%?",
+            &[("Crypto", -50.0), ("Stocks", 10.0)],
+        );
+        is(
+            "What would a 20% fall in stocks and a 10% rise in bonds do?",
+            &[("Stocks", -20.0), ("Bonds", 10.0)],
+        );
+        is("What if crypto halves, and stocks?", &[("Crypto", -50.0)]);
+        is(
+            "What if stocks and bonds fall 20%?",
+            &[("Stocks", -20.0), ("Bonds", -20.0)],
+        );
+        is(
+            "If gold falls 20%, what happens to my stocks?",
+            &[("Gold", -20.0)],
+        );
+        is(
+            "What happens to my stocks if gold falls 20%?",
+            &[("Gold", -20.0)],
+        );
+        is(
+            "Is my cash enough if a 20% fall hits stocks?",
+            &[("Stocks", -20.0)],
+        );
+        is(
+            "What if crypto halves and stocks fall 20%?",
+            &[("Crypto", -50.0), ("Stocks", -20.0)],
+        );
+    }
+
+    #[test]
+    fn a_half_is_only_a_halving_when_it_is_the_move() {
+        let classes = ["Stocks", "Crypto"];
+        let percent = |question: &str| asked(question, classes).map(|shocks| shocks[0].percent);
+        assert_eq!(
+            percent("What if stocks fall 20% in the second half?"),
+            Some(-20.0)
+        );
+        assert_eq!(percent("What if stocks rise by half?"), Some(50.0));
+        assert_eq!(percent("What if crypto loses half its value?"), Some(-50.0));
+        assert_eq!(percent("What if crypto is cut in half?"), Some(-50.0));
+        assert_eq!(percent("What if I put half in stocks?"), None);
+    }
+
+    #[test]
+    fn a_decimal_comma_is_not_the_end_of_a_number() {
+        let percent = |question: &str| asked(question, ["Stocks"]).map(|shocks| shocks[0].percent);
+        assert_eq!(percent("What if stocks fall 7,5%?"), Some(-7.5));
+        assert_eq!(percent("What if stocks fall 7.5%?"), Some(-7.5));
+        assert_eq!(percent("What if stocks fall 20%, then?"), Some(-20.0));
+        assert_eq!(Shock::new("Stocks", -7.5).words(), "Stocks falls 7.5%");
+        assert_eq!(Shock::new("Gold", 10.0).words(), "Gold rises 10%");
     }
 }

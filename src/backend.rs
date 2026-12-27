@@ -414,12 +414,12 @@ impl Quote {
     fn of(position: &PortfolioPosition, base: &str) -> Self {
         // Like portfolio_rs: a holding without a ticker is entered in the base currency, and so
         // is what a live quote that names no currency reports.
-        let in_base = position.get_ticker().is_none() || position.has_market_price();
+        let in_base = position.ticker().is_none() || position.has_market_price();
         Self {
-            ticker: position.get_ticker().map(String::from),
+            ticker: position.ticker().map(String::from),
             currency: position
                 .price_currency()
-                .filter(|_| position.get_ticker().is_some())
+                .filter(|_| position.ticker().is_some())
                 .map(String::from)
                 .or_else(|| in_base.then(|| base.to_string())),
             base_price: position
@@ -527,13 +527,14 @@ impl Period {
         }
     }
 
-    /// The first day of the period, or `None` for all of history.
+    /// The first day of the period, or `None` for all of history. It is measured from the last
+    /// valuation before that day, so a week is today and the six days before it.
     fn start(self, today: NaiveDate) -> Option<NaiveDate> {
         match self {
-            Period::Week => Some(today - Duration::days(7)),
-            Period::Month => Some(today - Duration::days(30)),
+            Period::Week => Some(today - Duration::days(6)),
+            Period::Month => Some(today - Duration::days(29)),
             Period::Ytd => NaiveDate::from_ymd_opt(today.year(), 1, 1),
-            Period::Year => Some(today - Duration::days(365)),
+            Period::Year => Some(today - Duration::days(364)),
             Period::All => None,
         }
     }
@@ -629,6 +630,34 @@ fn record_days(points: &[HistoryPoint], transactions: &[Transaction]) -> Vec<rec
     days
 }
 
+/// The prices the snapshots recorded for a holding, oldest first, and the currency they are in.
+///
+/// Only prices in its latest currency: a holding quoted in pounds and later in pence didn't rise a
+/// hundredfold. A price that names no currency is taken to be in that one.
+fn prices_of<'a>(
+    points: &'a [HistoryPoint],
+    id: &str,
+) -> (Vec<(&'a HistoryPoint, f64)>, Option<String>) {
+    let recorded: Vec<(&HistoryPoint, f64, Option<&str>)> = points
+        .iter()
+        .filter_map(|point| {
+            let position = point
+                .positions
+                .iter()
+                .find(|position| position.position_id == id)?;
+            let price = position.price.filter(|price| price.is_finite())?;
+            Some((point, price, position.price_currency.as_deref()))
+        })
+        .collect();
+    let currency = recorded.iter().rev().find_map(|(.., currency)| *currency);
+    let prices = recorded
+        .iter()
+        .filter(|(.., own)| own.is_none() || *own == currency)
+        .map(|(point, price, _)| (*point, *price))
+        .collect();
+    (prices, currency.map(str::to_string))
+}
+
 /// The holdings today, with their purchases and the prices the snapshots recorded for them.
 fn record_holdings(positions: &[PositionDto], points: &[HistoryPoint]) -> Vec<records::Holding> {
     positions
@@ -639,36 +668,23 @@ fn record_holdings(positions: &[PositionDto], points: &[HistoryPoint]) -> Vec<re
             let mut purchases: Vec<records::Purchase> = position
                 .purchases
                 .iter()
-                .filter_map(|purchase| {
-                    let date = purchase.date.as_deref().and_then(parse_purchase_date)?;
-                    Some(records::Purchase {
-                        date: date.date_naive(),
-                        quantity: purchase.quantity,
-                        price: purchase.price,
-                    })
+                .map(|purchase| records::Purchase {
+                    date: purchase
+                        .date
+                        .as_deref()
+                        .and_then(parse_purchase_date)
+                        .map(|date| date.date_naive()),
+                    quantity: purchase.quantity,
+                    price: purchase.price,
                 })
                 .collect();
             purchases.sort_by_key(|purchase| purchase.date);
-            let mut prices: Vec<(chrono::NaiveDate, f64)> = Vec::new();
-            let mut currency = None;
-            for point in points {
-                let Some(snapshot) = point
-                    .positions
-                    .iter()
-                    .find(|snapshot| snapshot.position_id == id)
-                else {
-                    continue;
-                };
-                let (Some(date), Some(price)) =
-                    (snapshots::strict_date(&point.date), snapshot.price)
-                else {
-                    continue;
-                };
-                if price.is_finite() && price > 0.0 {
-                    prices.push((date, price));
-                    currency = snapshot.price_currency.clone().or(currency);
-                }
-            }
+            let (prices, currency) = prices_of(points, &id);
+            let prices = prices
+                .into_iter()
+                .filter(|(_, price)| *price > 0.0)
+                .filter_map(|(point, price)| Some((snapshots::strict_date(&point.date)?, price)))
+                .collect();
             Some(records::Holding {
                 id,
                 name,
@@ -808,17 +824,8 @@ fn series_from(points: &[HistoryPoint]) -> Vec<HoldingSeries> {
     }
     ids.into_iter()
         .filter_map(|id| {
-            let prices: Vec<f64> = points
-                .iter()
-                .filter_map(|point| {
-                    point
-                        .positions
-                        .iter()
-                        .find(|position| position.position_id == id)
-                        .and_then(|position| position.price)
-                })
-                .filter(|price| price.is_finite())
-                .collect();
+            let (prices, _) = prices_of(points, &id);
+            let prices: Vec<f64> = prices.into_iter().map(|(_, price)| price).collect();
             if prices.len() >= 2 {
                 return Some(HoldingSeries {
                     position_id: id,
@@ -983,8 +990,8 @@ impl Backend {
                 return;
             }
             *self.state.workspace_dir.write().await = Some(dir.clone());
-            if let Err(error) = self.state.load_policy(None).await {
-                eprintln!("Warning: failed to auto-load workspace policy: {error:#}");
+            if let Err(error) = self.load_policy().await {
+                eprintln!("Warning: failed to auto-load workspace policy: {error}");
             }
         } else if let Some(file) = config.effective_portfolio_file()
             && Path::new(&file).exists()
@@ -1102,15 +1109,15 @@ impl Backend {
         let portfolio = self.state.portfolio().await;
         let base = self.state.currency().await;
         Snapshot {
-            summary: self.state.get_portfolio_summary().await,
-            positions: self.state.get_positions().await,
+            summary: self.state.portfolio_summary().await,
+            positions: self.state.positions().await,
             quotes: portfolio
                 .positions
                 .iter()
                 .map(|position| Quote::of(position, &base))
                 .collect(),
-            allocation: self.state.get_allocation().await,
-            performance: self.state.get_performance().await,
+            allocation: self.state.allocation().await,
+            performance: self.state.performance().await,
             findings: analytics::data_quality(&portfolio),
             network: analytics::network_status(&portfolio).to_string(),
             has_policy: self.state.policy().await.is_some(),
@@ -1172,11 +1179,12 @@ impl Backend {
         let (mut points, _skipped) = path.as_deref().map(snapshots::read).unwrap_or_default();
 
         // Stored snapshots may predate a change of base currency; those totals
-        // are not comparable, so history stops there.
+        // are not comparable, so history stops there. An incomplete one is no baseline either.
         let portfolio = self.state.portfolio().await;
         let today = self.today_point(&portfolio).await;
-        points
-            .retain(|point| point.base_currency == today.base_currency && point.date < today.date);
+        points.retain(|point| {
+            point.complete && point.base_currency == today.base_currency && point.date < today.date
+        });
         points.push(today);
 
         let start = period.start(Local::now().date_naive());
@@ -1261,7 +1269,7 @@ impl Backend {
         };
         let total = performance::total(&effects);
         let market = today.total_base - start.total_base - total.net_contributions;
-        let names = self.state.get_positions().await;
+        let names = self.state.positions().await;
         let leader = effects
             .iter()
             .map(|(id, (_, effect))| (id, effect.market_effect + effect.manual_revaluation))
@@ -1353,7 +1361,7 @@ impl Backend {
         }
         let transactions = analytics::transactions(&portfolio, &base, None);
         let days = record_days(&points, &transactions);
-        let positions = self.state.get_positions().await;
+        let positions = self.state.positions().await;
         let holdings = record_holdings(&positions, &points);
         let policy = self.state.policy().await;
         let allocations = policy
@@ -1496,11 +1504,15 @@ impl Backend {
 
     /// Validate `toml` and make it the active policy.
     pub async fn set_policy_from_toml(&self, toml: &str) -> BackendResult<Policy> {
+        let assumptions = Assumptions::from_policy_toml(toml);
+        if let Some(why) = assumptions.refused.first() {
+            return Err(why.clone());
+        }
         self.state
             .set_policy_from_toml(toml)
             .await
             .map_err(report)?;
-        self.set_outlook(Assumptions::from_policy_toml(toml));
+        self.set_outlook(assumptions);
         self.state
             .policy()
             .await
@@ -1531,16 +1543,16 @@ impl Backend {
     // --- Analysis ---
 
     pub async fn briefing(&self) -> BackendResult<Briefing> {
-        let context = self.state.get_context().await.map_err(report)?;
+        let context = self.state.context().await.map_err(report)?;
         Briefing::from_context(&context).map_err(report)
     }
 
     pub async fn review(&self) -> BackendResult<Review> {
-        self.state.get_review().await.map_err(report)
+        self.state.review().await.map_err(report)
     }
 
     pub async fn simulation(&self) -> BackendResult<RebalanceSimulation> {
-        self.state.get_simulation().await.map_err(report)
+        self.state.simulation().await.map_err(report)
     }
 
     pub async fn doctor(&self, dir: String) -> BackendResult<WorkspaceHealth> {
@@ -1723,7 +1735,7 @@ mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
 
-    use portfolio_rs::{doctor::HealthStatus, services::quotes::AnyProvider};
+    use portfolio_rs::{doctor::HealthStatus, services::quotes::AnyProvider, state::PurchaseDto};
     use tempfile::TempDir;
     use tokio::runtime::Runtime;
 
@@ -2566,5 +2578,200 @@ mod tests {
 
         let panicked = backend.run::<(), _>(async { panic!("boom") });
         assert!(runtime.block_on(panicked).is_err());
+    }
+
+    fn holding(id: &str, purchases: Vec<PurchaseDto>) -> PositionDto {
+        PositionDto {
+            id: 0,
+            position_id: Some(id.to_string()),
+            name: Some("Holding".to_string()),
+            ticker: Some("TICK".to_string()),
+            asset_class: "Stocks".to_string(),
+            amount: 1.0,
+            price: 1.0,
+            value: 1.0,
+            pnl: None,
+            pnl_percent: None,
+            day_change_percent: None,
+            average_cost: None,
+            invested: None,
+            purchases,
+        }
+    }
+
+    #[test]
+    fn a_first_purchase_is_not_claimed_when_an_earlier_one_has_no_date() {
+        let first_bought = |purchases: &str| {
+            let positions = format!(
+                r#"[{{"Id":"pos_spy","Name":"S&P 500","AssetClass":"Stocks","Ticker":"SPY","Amount":7.0,"Purchases":[{purchases}]}}]"#
+            );
+            let positions: Vec<PortfolioPosition> = serde_json::from_str(&positions).unwrap();
+            let purchases = positions[0]
+                .purchases()
+                .iter()
+                .map(|purchase| PurchaseDto {
+                    date: purchase.date.clone(),
+                    quantity: 1.0,
+                    price: None,
+                    fees: None,
+                })
+                .collect();
+            let holdings = record_holdings(&[holding("pos_spy", purchases)], &[]);
+            records::find(&records::Facts {
+                days: &[records::Day {
+                    date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+                    total: 100.0,
+                    classes: Vec::new(),
+                    flow: 0.0,
+                }],
+                holdings: &holdings,
+                ..records::Facts::default()
+            })
+            .into_iter()
+            .filter(|record| matches!(record.kind, records::Kind::FirstBought { .. }))
+            .count()
+        };
+        assert_eq!(first_bought(r#"{"Date":"2025-03-01","Quantity":2}"#), 1);
+        // The five it held before are on record without a day, as an import leaves them.
+        assert_eq!(
+            first_bought(r#"{"Quantity":5},{"Date":"2025-03-01","Quantity":2}"#),
+            0
+        );
+    }
+
+    #[test]
+    fn prices_in_pounds_and_in_pence_are_never_one_line() {
+        let priced = |date: &str, price: f64, currency: &str, value: f64| -> HistoryPoint {
+            serde_json::from_str(&format!(
+                r#"{{"date":"{date}","baseCurrency":"GBP","positions":[{{"positionId":"a","kind":"market","assetClass":"Stocks","quantity":10.0,"price":{price},"priceCurrency":"{currency}","valueBase":{value}}}],"cashBase":0.0,"totalBase":{value}}}"#
+            ))
+            .unwrap()
+        };
+        let points = [
+            priced("2026-03-01", 2.0, "GBP", 20.0),
+            priced("2026-03-02", 205.0, "GBp", 20.5),
+            priced("2026-03-03", 210.0, "GBp", 21.0),
+        ];
+        // 2.00 pounds to 205 pence is a rise of 2.5%, not a hundredfold.
+        let held = record_holdings(&[holding("a", Vec::new())], &points);
+        let prices: Vec<f64> = held[0].prices.iter().map(|(_, price)| *price).collect();
+        assert_eq!(prices, [205.0, 210.0]);
+        let series = series_from(&points);
+        assert_eq!(series[0].values, [205.0, 210.0]);
+        assert!(series[0].priced);
+        // One price in pence is no line, so the value in the base currency is.
+        let series = series_from(&points[..2]);
+        assert_eq!(series[0].values, [20.0, 20.5]);
+        assert!(!series[0].priced);
+    }
+
+    #[test]
+    fn reopening_a_workspace_reads_its_outlook_assumptions() {
+        let runtime = Runtime::new().unwrap();
+        let dir = TempDir::new().unwrap();
+        let workspace = dir.path().join("workspace");
+        demo::seed_workspace(&workspace);
+        let policy = workspace.join("portfolio/policy.toml");
+        let text = fs::read_to_string(&policy).unwrap();
+        fs::write(
+            &policy,
+            format!("{text}\n[outlook.assumptions.Stocks]\nreturn = 0.01\n"),
+        )
+        .unwrap();
+        let backend = demo::backend(dir.path(), Some(&workspace), runtime.handle().clone());
+        runtime.block_on(backend.startup(None)).unwrap();
+        assert!(runtime.block_on(backend.policy()).is_some());
+        let (stocks, from_policy) = backend.outlook_assumptions().for_class("Stocks");
+        assert!(from_policy);
+        assert_eq!(stocks.annual_return, 0.01);
+    }
+
+    /// The demo's workspace with these valuations for its history, opened.
+    fn with_history(
+        runtime: &Runtime,
+        dir: &TempDir,
+        points: impl IntoIterator<Item = (i64, f64, bool)>,
+    ) -> Backend {
+        let workspace = dir.path().join("workspace");
+        demo::seed_workspace(&workspace);
+        let today = Local::now().date_naive();
+        let lines: String = points
+            .into_iter()
+            .map(|(days_ago, total, complete)| {
+                let date = (today - Duration::days(days_ago)).format("%Y-%m-%d");
+                format!(
+                    r#"{{"date":"{date}","baseCurrency":"EUR","positions":[{{"positionId":"pos_cash","kind":"cash","assetClass":"Cash","quantity":{total},"valueBase":{total}}}],"cashBase":{total},"totalBase":{total},"complete":{complete}}}"#
+                ) + "\n"
+            })
+            .collect();
+        fs::write(
+            workspace.join("portfolio/history/main/snapshots.jsonl"),
+            lines,
+        )
+        .unwrap();
+        let backend = demo::backend(dir.path(), Some(&workspace), runtime.handle().clone());
+        runtime.block_on(backend.startup(None)).unwrap();
+        backend
+    }
+
+    #[test]
+    fn an_incomplete_valuation_is_not_a_periods_baseline() {
+        let runtime = Runtime::new().unwrap();
+        let dir = TempDir::new().unwrap();
+        let backend = with_history(
+            &runtime,
+            &dir,
+            [(50, 1_000.0, true), (40, 10.0, false), (5, 2_000.0, true)],
+        );
+        let history = runtime.block_on(backend.history(Period::Month)).unwrap();
+        // The month is measured from the last whole valuation before it, 50 days ago.
+        assert_eq!(history.points.len(), 3);
+        assert_eq!(history.points[0].value, 1_000.0);
+    }
+
+    #[test]
+    fn a_period_is_as_long_as_its_name_says() {
+        let runtime = Runtime::new().unwrap();
+        let dir = TempDir::new().unwrap();
+        // Worth 1,000 plus a euro for each day ago, every day for more than a year.
+        let backend = with_history(
+            &runtime,
+            &dir,
+            (1..=400)
+                .rev()
+                .map(|days| (days, 1_000.0 + days as f64, true)),
+        );
+        for (period, days) in [(Period::Week, 7), (Period::Month, 30), (Period::Year, 365)] {
+            let history = runtime.block_on(backend.history(period)).unwrap();
+            assert_eq!(
+                history.points[0].value,
+                1_000.0 + f64::from(days),
+                "{period:?} is measured from {days} days ago"
+            );
+            assert_eq!(history.points.len(), days as usize + 1);
+        }
+        // This year is measured from the last valuation of the year before.
+        let today = Local::now().date_naive();
+        let history = runtime.block_on(backend.history(Period::Ytd)).unwrap();
+        assert_eq!(
+            history.points[0].date,
+            format!("{}-12-31", today.year() - 1)
+        );
+    }
+
+    #[test]
+    fn a_policy_with_a_return_of_600_percent_is_not_saved() {
+        let runtime = Runtime::new().unwrap();
+        let dir = TempDir::new().unwrap();
+        let workspace = dir.path().join("workspace");
+        demo::seed_workspace(&workspace);
+        let policy = workspace.join("portfolio/policy.toml");
+        let text = fs::read_to_string(&policy).unwrap();
+        let backend = demo::backend(dir.path(), Some(&workspace), runtime.handle().clone());
+        runtime.block_on(backend.startup(None)).unwrap();
+        let wrong = format!("{text}\n[outlook.assumptions.Stocks]\nreturn = 6\n");
+        let error = runtime.block_on(backend.save_policy(wrong)).unwrap_err();
+        assert!(error.contains("Write 6% as 0.06"), "{error}");
+        assert_eq!(fs::read_to_string(&policy).unwrap(), text);
     }
 }

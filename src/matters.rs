@@ -729,6 +729,14 @@ pub fn prepare(inputs: &Inputs) -> Prepared {
             todo: items,
         };
     };
+    // With a holding missing from the total, every share is off and so is every trade worked out
+    // from them. The missing price is the first thing to do; nothing is signed on such figures.
+    if items.iter().any(|item| item.weight == Weight::Total) {
+        return Prepared {
+            matters: Vec::new(),
+            todo: items,
+        };
+    }
     let classes = classes(review, inputs.allocation);
     let mut prepared = Prepared::default();
     for item in items {
@@ -1893,9 +1901,10 @@ mod tests {
     use std::{collections::BTreeMap, env, process, time::SystemTime};
 
     use portfolio_rs::{
+        mcp::dto::{Category, Finding, Severity},
         policy::{AllocationTarget, Constraints, RiskProfile},
         review::{AllocationReview, ConstraintCheck, Review},
-        state::AllocationItemDto,
+        state::{AllocationItemDto, PositionDto},
     };
 
     use super::*;
@@ -2685,5 +2694,74 @@ mod tests {
         assert_eq!(page.ledger.entries, vec![old]);
         page.restore("other", &Ledger::default());
         assert_eq!(page.ledger.entries.len(), 1);
+    }
+
+    #[test]
+    fn an_overdrawn_account_is_topped_up_from_what_it_owes() {
+        let mut review = review(
+            vec![
+                class("Stocks", 80.0, 100.0, 120.0),
+                class("Cash", 20.0, 100.0, -20.0),
+            ],
+            vec![ConstraintCheck {
+                name: "Minimum Cash Amount".to_string(),
+                passed: false,
+                message: String::new(),
+            }],
+        );
+        for allocation in &mut review.allocations {
+            allocation.value = allocation.actual_percent / 100.0 * review.portfolio_value;
+        }
+        let policy = policy(Some(5_000.0));
+        let prepared = prepare(&inputs(Some(&review), Some(&policy), &[], true));
+        let matter = &prepared.matters[0];
+        assert_eq!(matter.id, "cash-top-up");
+        // From 20,000 owed to 5,000 held takes sales of 25,000, not 5,000.
+        let sold: f64 = matter
+            .proposal
+            .trades
+            .iter()
+            .filter(|trade| !trade.buy)
+            .map(|trade| trade.amount)
+            .sum();
+        assert!((sold - 25_000.0).abs() < 0.01, "{sold}");
+        assert!((matter.proposal.total - 100_000.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn nothing_is_prepared_on_shares_that_leave_a_holding_out() {
+        let review = demo_review();
+        let policy = policy(Some(20_000.0));
+        let positions = [PositionDto {
+            id: 0,
+            position_id: Some("pos_spy".to_string()),
+            name: Some("S&P 500".to_string()),
+            ticker: Some("SPY".to_string()),
+            asset_class: "Stocks".to_string(),
+            amount: 80.0,
+            price: 0.0,
+            value: 0.0,
+            pnl: None,
+            pnl_percent: None,
+            day_change_percent: None,
+            average_cost: None,
+            invested: None,
+            purchases: Vec::new(),
+        }];
+        for code in ["no_live_price", "fx_unavailable"] {
+            let findings = [Finding::new(
+                code,
+                Severity::Warning,
+                Category::DataQuality,
+                "S&P 500 is not in the total".to_string(),
+            )
+            .position(Some("pos_spy"))];
+            let mut inputs = inputs(Some(&review), Some(&policy), &[], true);
+            inputs.agenda.findings = &findings;
+            inputs.agenda.positions = &positions;
+            let prepared = prepare(&inputs);
+            assert!(prepared.matters.is_empty(), "{code}");
+            assert!(prepared.todo.iter().any(|item| item.id == "drift"));
+        }
     }
 }

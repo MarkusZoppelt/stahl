@@ -586,7 +586,7 @@ pub fn view(s: &State, t: &Theme, width: f32, height: f32, progress: f32) -> El 
                     match detail {
                         Detail::Full => body
                             .child(
-                                text(s.money(position.value))
+                                text(s.value_money(position))
                                     .font(NUMBER)
                                     .color(k.c.text_muted)
                                     .truncate(),
@@ -607,7 +607,7 @@ pub fn view(s: &State, t: &Theme, width: f32, height: f32, progress: f32) -> El 
                             ),
                         Detail::Figures => body
                             .child(
-                                text(s.money(position.value))
+                                text(s.value_money(position))
                                     .font(NUMBER)
                                     .color(k.c.text_muted)
                                     .truncate(),

@@ -192,9 +192,9 @@ pub fn classes(s: &State, query: &str) -> Vec<Answer> {
 /// A holding's value, share and today's change.
 pub fn holding(s: &State, position: &PositionDto) -> Figure {
     Figure {
-        value: s.money(position.value),
+        value: s.value_money(position),
         signed: None,
-        share: share_of(s, position.value),
+        share: crate::facts::value_of(position).and_then(|value| share_of(s, value)),
         today: position.day_change_percent,
     }
 }

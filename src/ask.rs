@@ -427,13 +427,7 @@ pub fn builtin(s: &crate::state::State, question: &str) -> Vec<Block> {
     ) {
         let list = shocks
             .iter()
-            .map(|shock| {
-                if shock.percent < 0.0 {
-                    format!("{} falls {:.0}%", shock.class, -shock.percent)
-                } else {
-                    format!("{} rises {:.0}%", shock.class, shock.percent)
-                }
-            })
+            .map(crate::scenario::Shock::words)
             .collect::<Vec<_>>()
             .join(", ");
         blocks.push(Block::Say {
@@ -509,8 +503,17 @@ pub fn builtin(s: &crate::state::State, question: &str) -> Vec<Block> {
             .clone()
             .or_else(|| position.ticker.clone())
             .unwrap_or_else(|| "It".to_string());
-        let mut text = format!("{name} is {{holding.{id}.value}}.");
-        let mut ids = vec![format!("holding.{id}.value")];
+        let (mut text, mut ids) = if table.get(&format!("holding.{id}.value")).is_some() {
+            (
+                format!("{name} is {{holding.{id}.value}}."),
+                vec![format!("holding.{id}.value")],
+            )
+        } else {
+            (
+                format!("{name} has no price right now, so it is left out of the total."),
+                Vec::new(),
+            )
+        };
         if table.get(&format!("holding.{id}.share")).is_some() {
             text.push_str(&format!(
                 " That is {{holding.{id}.share}} of the portfolio."
@@ -522,7 +525,9 @@ pub fn builtin(s: &crate::state::State, question: &str) -> Vec<Block> {
             ids.push(format!("holding.{id}.today"));
         }
         blocks.push(Block::Say { text });
-        blocks.push(Block::Figures { ids });
+        if !ids.is_empty() {
+            blocks.push(Block::Figures { ids });
+        }
         blocks.push(Block::Go {
             steps: vec![step_for(Page::Holdings, "Open Holdings")],
         });

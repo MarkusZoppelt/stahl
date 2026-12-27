@@ -379,8 +379,7 @@ fn header_currency(folded: &str, original: &str) -> (String, Option<String>) {
         .iter()
         .find(|word| text::is_currency_code(word))
         .map(|code| code.to_string())
-        .or_else(|| original.contains('€').then(|| "EUR".to_string()))
-        .or_else(|| original.contains('$').then(|| "USD".to_string()));
+        .or_else(|| text::symbol_currency(original).map(str::to_string));
     let Some(code) = code else {
         return (folded.to_string(), None);
     };
@@ -1156,6 +1155,23 @@ mod tests {
             assert_eq!(reading.shape, Shape::Transactions, "{sale}");
             assert!(!reading.guessed, "{sale}");
             assert_eq!(reading.entries[1].quantity.value, -2.5, "{sale}");
+        }
+    }
+
+    #[test]
+    fn a_headers_currency_symbol_is_the_one_it_writes() {
+        let currency = |header: &str| header_role(header).map(|(role, _, code)| (role, code));
+        for (header, code) in [
+            ("Price ($)", "USD"),
+            ("Price (€)", "EUR"),
+            ("Price (£)", "GBP"),
+            ("Price (¥)", "JPY"),
+        ] {
+            assert_eq!(
+                currency(header),
+                Some((Role::Price, Some(code.to_string()))),
+                "{header}"
+            );
         }
     }
 }

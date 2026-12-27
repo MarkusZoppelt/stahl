@@ -494,6 +494,13 @@ fn assumptions(s: &State, t: &Theme, outlook: &Outlook) -> El {
         .w_full()
         .gap(6.0)
         .child(ui::caption(line, t).wrap())
+        .children(
+            s.outlook
+                .assumptions
+                .refused
+                .iter()
+                .map(|why| ui::notice(why.clone(), t)),
+        )
         .child(row().flex_wrap().gaps(6.0, 16.0).children(items))
         .child(
             row()

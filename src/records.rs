@@ -13,7 +13,7 @@
 use chrono::{Datelike as _, Months, NaiveDate};
 use portfolio_rs::policy::AllocationTarget;
 
-use crate::format;
+use crate::{format, rebalance::DEFAULT_TOLERANCE};
 
 /// A move smaller than this is a cent, not a move.
 const CENT: f64 = 0.005;
@@ -48,7 +48,8 @@ impl Day {
 /// One purchase, as the ledger has it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Purchase {
-    pub date: NaiveDate,
+    /// `None` when the ledger doesn't say, as for what a holding held before an import.
+    pub date: Option<NaiveDate>,
     pub quantity: f64,
     /// The price paid per unit, in the holding's own currency, when the ledger knows it.
     pub price: Option<f64>,
@@ -353,7 +354,7 @@ impl Record {
                 match price.filter(|_| !hidden) {
                     Some(price) => format!(
                         "First bought on {day}, at {} each.",
-                        format::currency(price, code)
+                        format::price(price, code)
                     ),
                     None => format!("First bought on {day}."),
                 }
@@ -627,10 +628,12 @@ fn days_moved(days: &[&Day], records: &mut Vec<Record>) {
         });
     }
     if let Some((change, percent, date, before)) = worst.filter(|(change, ..)| *change <= -CENT) {
-        // The day it was recovered: the first later valuation back at the level it fell from.
+        // The day it was recovered: the first later valuation back at the level it fell from, as
+        // long as no money moved on the way. A deposit is not a recovery.
         let recovered = days
             .iter()
-            .filter(|day| day.date > date && day.quiet())
+            .filter(|day| day.date > date)
+            .take_while(|day| day.quiet())
             .find(|day| day.total >= before - CENT)
             .map(|day| day.date);
         records.push(Record {
@@ -702,13 +705,12 @@ fn adjacent_months(before: NaiveDate, after: NaiveDate) -> bool {
 fn tolerance_run(days: &[&Day], allocations: &[AllocationTarget], records: &mut Vec<Record>) {
     let bands: Vec<(&str, f64, f64)> = allocations
         .iter()
-        .filter_map(|target| {
-            let tolerance = target.tolerance_percent?;
-            Some((
+        .map(|target| {
+            (
                 target.asset_class.as_str(),
                 target.target_percent,
-                tolerance,
-            ))
+                target.tolerance_percent.unwrap_or(DEFAULT_TOLERANCE),
+            )
         })
         .collect();
     if bands.is_empty() {
@@ -719,7 +721,7 @@ fn tolerance_run(days: &[&Day], allocations: &[AllocationTarget], records: &mut 
             let value: f64 = day
                 .classes
                 .iter()
-                .filter(|(name, _)| name == class)
+                .filter(|(name, _)| name.eq_ignore_ascii_case(class))
                 .map(|(_, value)| value)
                 .sum();
             let share = if day.total.abs() > CENT {
@@ -727,7 +729,8 @@ fn tolerance_run(days: &[&Day], allocations: &[AllocationTarget], records: &mut 
             } else {
                 0.0
             };
-            (share - target).abs() <= *tolerance
+            // The edge is inside, and share * 100 can be a hair past it.
+            (share - target).abs() <= *tolerance + 1e-6
         })
     };
     let mut best: Option<(NaiveDate, NaiveDate, i64)> = None;
@@ -763,22 +766,27 @@ fn tolerance_run(days: &[&Day], allocations: &[AllocationTarget], records: &mut 
 
 fn first_bought(holdings: &[Holding], records: &mut Vec<Record>) {
     for holding in holdings {
-        let Some(first) = holding
+        // Without a day for every purchase, any of the undated ones may be the first.
+        let bought = holding
             .purchases
             .iter()
-            .min_by_key(|purchase| purchase.date)
+            .filter(|purchase| purchase.quantity > 0.0);
+        let Some((date, first)) = bought
+            .map(|purchase| purchase.date.map(|date| (date, purchase)))
+            .collect::<Option<Vec<_>>>()
+            .and_then(|dated| dated.into_iter().min_by_key(|(date, _)| *date))
         else {
             continue;
         };
         records.push(Record {
-            id: format!("{}:first-bought:{}", date_key(first.date), holding.id),
+            id: format!("{}:first-bought:{}", date_key(date), holding.id),
             kind: Kind::FirstBought {
                 holding: holding.name.clone(),
                 quantity: first.quantity,
                 price: first.price,
                 currency: holding.currency.clone(),
             },
-            date: first.date,
+            date,
             figure: first.price.map(|price| {
                 Figure::Price(Money {
                     amount: price,
@@ -801,7 +809,7 @@ fn doublings(days: &[&Day], holdings: &[Holding], records: &mut Vec<Record>) {
         if holding
             .purchases
             .iter()
-            .any(|purchase| purchase.date >= start)
+            .any(|purchase| purchase.date.is_some_and(|date| date >= start))
         {
             continue;
         }
@@ -831,7 +839,7 @@ fn doublings(days: &[&Day], holdings: &[Holding], records: &mut Vec<Record>) {
 fn drawdown(days: &[&Day], records: &mut Vec<Record>) {
     let mut peak = days[0].total;
     let mut peak_date = days[0].date;
-    let mut deepest: Option<(f64, NaiveDate, NaiveDate)> = None;
+    let mut deepest: Option<(f64, NaiveDate, f64, NaiveDate)> = None;
     for day in &days[1..] {
         if day.total > peak {
             peak = day.total;
@@ -839,10 +847,11 @@ fn drawdown(days: &[&Day], records: &mut Vec<Record>) {
         }
         let fall = day.total - peak;
         if deepest.is_none_or(|(seen, ..)| fall < seen) {
-            deepest = Some((fall, day.date, peak_date));
+            deepest = Some((fall, day.date, peak, peak_date));
         }
     }
-    let Some((fall, trough, peak_date)) = deepest.filter(|(fall, ..)| *fall <= -CENT) else {
+    // The high it fell from, not one the portfolio reached later.
+    let Some((fall, trough, peak, peak_date)) = deepest.filter(|(fall, ..)| *fall <= -CENT) else {
         return;
     };
     // A deposit during the fall or the climb back would make both figures someone else's money.
@@ -1191,12 +1200,12 @@ mod tests {
             currency: Some("USD".to_string()),
             purchases: vec![
                 Purchase {
-                    date: day("2024-01-10"),
+                    date: Some(day("2024-01-10")),
                     quantity: 80.0,
                     price: Some(410.0),
                 },
                 Purchase {
-                    date: day("2025-06-01"),
+                    date: Some(day("2025-06-01")),
                     quantity: 10.0,
                     price: Some(520.0),
                 },
@@ -1237,7 +1246,7 @@ mod tests {
             name: "Bitcoin".to_string(),
             currency: Some("USD".to_string()),
             purchases: vec![Purchase {
-                date: day("2025-01-01"),
+                date: Some(day("2025-01-01")),
                 quantity: 1.0,
                 price: Some(100.0),
             }],
@@ -1452,5 +1461,122 @@ mod tests {
         assert_eq!(years_in_words(1), "One year");
         assert_eq!(years_in_words(3), "Three years");
         assert_eq!(years_in_words(12), "12 years");
+    }
+
+    #[test]
+    fn the_deepest_fall_is_measured_from_the_high_before_it() {
+        let days = [
+            quiet("2026-03-01", 100_000.0),
+            quiet("2026-03-02", 80_000.0),
+            quiet("2026-03-03", 100_000.0),
+            quiet("2026-03-04", 200_000.0),
+            quiet("2026-03-05", 190_000.0),
+        ];
+        let records = find(&days);
+        let fall = &of_kind(&records, "A fall")[0];
+        // 80,000 is 20% under the 100,000 it fell from, whatever the portfolio reached later.
+        assert_eq!(fall.percent, Some(-20.0));
+        assert_eq!(
+            fall.kind,
+            Kind::Drawdown {
+                fall: -20_000.0,
+                recovered: Some(day("2026-03-03")),
+            }
+        );
+    }
+
+    #[test]
+    fn a_deposit_is_not_a_recovery_from_the_worst_day() {
+        let mut days = [
+            quiet("2026-03-01", 100_000.0),
+            quiet("2026-03-02", 90_000.0),
+            quiet("2026-03-03", 110_000.0),
+            quiet("2026-03-04", 110_500.0),
+        ];
+        // 20,000 was paid in on the 3rd: the market has given back 500 of the 10,000.
+        days[2].flow = 20_000.0;
+        let records = find(&days);
+        let worst = records
+            .iter()
+            .find(|record| matches!(record.kind, Kind::WorstDay { .. }))
+            .unwrap();
+        assert_eq!(
+            worst.kind,
+            Kind::WorstDay {
+                change: -10_000.0,
+                recovered: None,
+            }
+        );
+    }
+
+    #[test]
+    fn the_policy_run_judges_every_class_the_policy_names() {
+        let target = |class: &str, percent: f64, tolerance: Option<f64>| AllocationTarget {
+            asset_class: class.to_string(),
+            target_percent: percent,
+            tolerance_percent: tolerance,
+        };
+        let days = [
+            quiet("2026-03-01", 100_000.0),
+            quiet("2026-03-02", 101_000.0),
+        ];
+        let run = |allocations: &[AllocationTarget]| {
+            let records = super::find(&Facts {
+                days: &days,
+                allocations,
+                currency: "EUR",
+                ..Facts::default()
+            });
+            of_kind(&records, "The policy").len()
+        };
+        // Stocks are at 60% and cash at 40%. A target with no tolerance of its own has the
+        // review's five points, so 40% against 10% is outside.
+        assert_eq!(
+            run(&[
+                target("Stocks", 60.0, Some(5.0)),
+                target("Cash", 10.0, None)
+            ]),
+            0
+        );
+        assert_eq!(
+            run(&[target("Stocks", 60.0, None), target("Cash", 40.0, None)]),
+            1
+        );
+        // The review matches class names whatever their case.
+        assert_eq!(run(&[target("stocks", 60.0, Some(5.0))]), 1);
+        // The edge of the band is inside it: 60% is exactly five points under 65%.
+        assert_eq!(run(&[target("Stocks", 65.0, Some(5.0))]), 1);
+    }
+
+    #[test]
+    fn a_sale_is_not_a_first_purchase() {
+        let holding = Holding {
+            id: "pos_spy".to_string(),
+            name: "S&P 500".to_string(),
+            currency: None,
+            purchases: vec![
+                Purchase {
+                    date: Some(day("2025-01-10")),
+                    quantity: -2.0,
+                    price: Some(500.0),
+                },
+                Purchase {
+                    date: Some(day("2025-06-01")),
+                    quantity: 10.0,
+                    price: Some(520.0),
+                },
+            ],
+            prices: Vec::new(),
+            average_cost: None,
+        };
+        let records = super::find(&Facts {
+            days: &[quiet("2026-03-01", 100_000.0)],
+            holdings: &[holding],
+            currency: "EUR",
+            ..Facts::default()
+        });
+        let bought = of_kind(&records, "A holding");
+        assert_eq!(bought.len(), 1);
+        assert_eq!(bought[0].date, day("2025-06-01"));
     }
 }

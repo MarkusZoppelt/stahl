@@ -40,7 +40,7 @@ use crate::{
         self, Backend, BackendResult, Briefing, History, OpenDocument, OpenedFolder, Period, Quote,
         Snapshot, WorkspaceField, WorkspaceProblem,
     },
-    format,
+    facts, format,
     intake::{
         self,
         apply::{self as intake_apply, Choice},
@@ -1385,6 +1385,9 @@ impl State {
                 Err(_) => break,
             }
         }
+        if self.settled {
+            crate::view::rebalance::reserve(self);
+        }
     }
 
     /// Runs at the start of every frame. True when something on screen changed.
@@ -1692,6 +1695,30 @@ impl State {
         value.map_or_else(|| "-".to_string(), |value| self.money(value))
     }
 
+    /// What a holding is worth, or a dash while it has no price.
+    pub fn value_money(&self, position: &PositionDto) -> String {
+        self.optional_money(facts::value_of(position))
+    }
+
+    /// The holdings left out of the total because they have no price, as "Bitcoin has" or
+    /// "Bitcoin and 2 more have".
+    pub fn unpriced(&self) -> Option<String> {
+        let mut missing = self
+            .positions
+            .iter()
+            .filter(|position| facts::value_of(position).is_none());
+        let first = missing.next()?;
+        let name = first
+            .name
+            .as_deref()
+            .or(first.ticker.as_deref())
+            .unwrap_or("a holding");
+        Some(match missing.count() {
+            0 => format!("{name} has"),
+            more => format!("{name} and {more} more have"),
+        })
+    }
+
     fn quote(&self, position: &PositionDto) -> Option<&Quote> {
         // The positions and quotes are read one after the other, so check they still line up:
         // better no currency than another holding's.
@@ -1710,7 +1737,7 @@ impl State {
             .quote(position)
             .and_then(|quote| quote.currency.as_ref())
         {
-            Some(currency) => format::currency(value, currency),
+            Some(currency) => format::price(value, currency),
             None => format::amount(value),
         }
     }
@@ -4606,5 +4633,20 @@ mod tests {
                 None => assert_eq!(page, Page::Records),
             }
         }
+    }
+
+    #[test]
+    fn figures_that_settle_have_room_on_the_rebalance_page() {
+        let runtime = Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("positions.json");
+        fs::write(&file, demo::POSITIONS).unwrap();
+        let backend = demo::backend(dir.path(), None, runtime.handle().clone());
+        let mut state = State::new(backend, Some(file.to_string_lossy().into_owned()));
+        state.startup();
+        state.settle();
+        assert!(!state.allocation.is_empty());
+        // The view is built from these before the next frame when a key comes first.
+        assert!(state.rebalance.thumbs.len() >= state.allocation.len());
     }
 }

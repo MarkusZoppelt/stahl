@@ -714,13 +714,14 @@ fn holdings(s: &State, t: &Theme, class: Option<&str>, sort: Option<Sort>, key: 
                             .color(t.kit.c.text_base)
                             .truncate(),
                     ),
-                ui::number(s.money(position.value), t.kit.c.text_base),
+                ui::number(s.value_money(position), t.kit.c.text_base),
                 ui::number(
-                    if total.abs() > 0.005 {
-                        format!("{:.1}%", position.value / total * 100.0)
-                    } else {
-                        "-".to_string()
-                    },
+                    crate::facts::value_of(position)
+                        .filter(|_| total.abs() > 0.005)
+                        .map_or_else(
+                            || "-".to_string(),
+                            |value| format!("{:.1}%", value / total * 100.0),
+                        ),
                     t.kit.c.text_muted,
                 ),
                 position.day_change_percent.map_or_else(

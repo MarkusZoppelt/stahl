@@ -568,3 +568,47 @@ fn a_cancellation_that_names_no_security_doubts_every_proposal() {
         );
     }
 }
+
+#[test]
+fn a_price_in_pounds_is_not_recorded_for_a_holding_quoted_in_pence() {
+    let file = "Date,Type,Ticker,Quantity,Price (£)\n2026-02-02,Buy,VOD.L,10,2.45\n";
+    let holding = Holding {
+        id: "pos_vod".to_string(),
+        name: Some("Vodafone".to_string()),
+        ticker: Some("VOD.L".to_string()),
+        class: "Stocks".to_string(),
+        quantity: 5.0,
+        purchases: vec![Bought {
+            date: None,
+            quantity: 5.0,
+            price: Some(200.0),
+        }],
+        currency: Some("GBp".to_string()),
+    };
+    let Outcome::Read { reading, .. } = intake::understand(file.as_bytes()) else {
+        panic!("a plain file should read");
+    };
+    let ledger = reconcile(&reading, &[holding]);
+    let Change::Trades { trades, .. } = &ledger.proposals[0].change else {
+        panic!("{ledger:?}");
+    };
+    // 2.45 pounds would be read as 2.45 pence, a hundredth of what was paid.
+    assert_eq!(trades[0].recorded_price(), None);
+}
+
+#[test]
+fn a_header_may_name_its_currency_with_a_symbol() {
+    for (header, code) in [
+        ("Kurs (€)", "EUR"),
+        ("Price ($)", "USD"),
+        ("Price (£)", "GBP"),
+    ] {
+        let file = format!("Date,Type,Ticker,Quantity,{header}\n2026-02-02,Buy,SPY,10,2.45\n");
+        let Outcome::Read { reading, .. } = intake::understand(file.as_bytes()) else {
+            panic!("{header} should read");
+        };
+        assert!(reading.aside.is_empty(), "{header}: {:?}", reading.aside);
+        let currency = reading.entries[0].currency.as_ref().unwrap();
+        assert_eq!(currency.text, code, "{header}");
+    }
+}

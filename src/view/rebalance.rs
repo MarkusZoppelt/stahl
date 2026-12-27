@@ -204,7 +204,7 @@ fn sold(plan: &Plan) -> f64 {
 /// The largest share a row's track shows. One scale for every row, and wide enough for what a
 /// row could be dragged to without running cash out, so the scale never moves under a drag.
 fn top_share(classes: &[Class]) -> f64 {
-    let total: f64 = classes.iter().map(|class| class.value.max(0.0)).sum();
+    let total: f64 = classes.iter().map(Class::held_value).sum();
     let cash: f64 = classes
         .iter()
         .filter(|class| class.cash)
@@ -213,7 +213,7 @@ fn top_share(classes: &[Class]) -> f64 {
     let mut top: f64 = 20.0;
     for class in classes {
         let held = if total > 0.0 {
-            class.value.max(0.0) / total * 100.0
+            class.held_value() / total * 100.0
         } else {
             0.0
         };
@@ -757,7 +757,7 @@ fn asset_row(
 }
 
 fn trade(s: &State, t: &Theme, class: &Class, value: f64, index: usize, stacked: bool) -> El {
-    let delta = value - class.value.max(0.0);
+    let delta = value - class.held_value();
     let (line, ink) = if delta.abs() < 0.005 {
         ("No change".to_string(), t.kit.c.text_muted)
     } else if delta > 0.0 {
@@ -791,7 +791,7 @@ fn track(s: &State, t: &Theme, classes: &[Class], plan: &Plan, index: usize, sta
     let bar_y = (height - TRACK_BAR) / 2.0;
     let top = top_share(classes).max(1e-6);
     let share = share_of(plan, index);
-    let held = class.value.max(0.0) / total_of(plan) * 100.0;
+    let held = class.held_value() / total_of(plan) * 100.0;
     let fraction = |percent: f64| (percent / top).clamp(0.0, 1.0) as f32;
     let mut track = el()
         .key(format!("rebalance-track-{index}"))
@@ -1379,9 +1379,12 @@ fn paint(s: &mut State, classes: &[Class], values: &[f64], spring: bool) {
             page.thumbs[index].snap(offset);
         }
     }
-    for (index, value) in values.iter().enumerate().take(count.min(page.bars.len())) {
-        let share = (value / total) as f32;
-        let start = values[..index].iter().sum::<f64>() / total;
+    // The bar shows what is held. An overdrawn account has no width in it.
+    let owned: Vec<f64> = values.iter().map(|value| value.max(0.0)).collect();
+    let sum: f64 = owned.iter().sum();
+    for (index, value) in owned.iter().enumerate().take(count.min(page.bars.len())) {
+        let share = (value / sum) as f32;
+        let start = owned[..index].iter().sum::<f64>() / sum;
         let x = start as f32 * page.bar_width;
         let end = (start as f32 + share) * page.bar_width;
         let width = (end - x - SLICE_GAP).max(0.0);

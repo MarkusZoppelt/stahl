@@ -4,11 +4,12 @@
 #
 #   nix develop -c site/render-media.sh
 #
-# ffmpeg and cwebp come from nixpkgs, so nothing beyond Nix is needed.
+# ffmpeg, cwebp and faketime come from the nixpkgs the flake pins, so nothing beyond Nix is needed.
+# faketime runs inside the demo, so both must have the same libc.
 set -euo pipefail
 
 if ! command -v ffmpeg >/dev/null || ! command -v cwebp >/dev/null || ! command -v faketime >/dev/null; then
-  exec nix shell nixpkgs#ffmpeg nixpkgs#libwebp nixpkgs#libfaketime --command "$0" "$@"
+  exec nix shell --inputs-from "$(dirname "$0")/.." nixpkgs#ffmpeg nixpkgs#libwebp nixpkgs#libfaketime --command "$0" "$@"
 fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
