@@ -460,7 +460,7 @@ pub fn settings(s: &State, t: &Theme) -> El {
                         .children(s.ai.then(|| {
                             Button::new("Export Agent Skill…")
                                 .icon(&icons::SHIELD)
-                                .on_press_tx(|s: &mut State, tx| s.export_skill(tx))
+                                .on_press(|s: &mut State, tx: &mut rune::Tx| s.export_skill(tx))
                                 .build(k)
                                 .key("export-skill")
                         })),

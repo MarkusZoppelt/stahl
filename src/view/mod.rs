@@ -353,7 +353,7 @@ fn welcome(s: &State, t: &Theme) -> El {
                         "Pick up a folder you made here or with the portfolio_rs command line.",
                         1,
                     )
-                    .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask_for_workspace(tx)),
+                    .on_press(|s: &mut State, tx: &mut Tx| s.ask_for_workspace(tx)),
                 )
                 .child(
                     choice(
@@ -364,7 +364,7 @@ fn welcome(s: &State, t: &Theme) -> El {
                         "Have a positions.json already? See it right away. Planning needs a workspace.",
                         2,
                     )
-                    .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask_for_file(tx)),
+                    .on_press(|s: &mut State, tx: &mut Tx| s.ask_for_file(tx)),
                 ),
         )
         .children(
@@ -452,7 +452,7 @@ fn folder_prompt(s: &State, t: &Theme) -> El {
                 .child(
                     Button::new("Choose another folder")
                         .icon(&icons::FOLDER_OPEN)
-                        .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask_for_workspace(tx))
+                        .on_press(|s: &mut State, tx: &mut Tx| s.ask_for_workspace(tx))
                         .build(k)
                         .key("folder-choose"),
                 )

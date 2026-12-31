@@ -706,7 +706,7 @@ fn holding_row(s: &State, position: &PositionDto, face: RowFace<'_>, t: &Theme) 
         .press_scale(0.995)
         // The first stop in the table when Tab comes back to it, and where its arrows start.
         .focus_selected(selected)
-        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+        .on_press(move |s: &mut State, tx: &mut Tx| {
             s.select_position(id);
             // Where the details take the table's place, this row is about to go. Let go of its
             // focus rather than have it land on some other control, so the arrows keep moving
@@ -943,7 +943,7 @@ fn swipe_row(s: &State, position: &PositionDto, content: El, t: &Theme) -> El {
                 k.c.layer_03,
                 k.c.text_base,
             )
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            .on_press(move |s: &mut State, tx: &mut Tx| {
                 shut(tx);
                 s.open_form(Some(id));
             }),
@@ -956,7 +956,7 @@ fn swipe_row(s: &State, position: &PositionDto, content: El, t: &Theme) -> El {
                 t.down,
                 k.c.bg_base,
             )
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            .on_press(move |s: &mut State, tx: &mut Tx| {
                 shut(tx);
                 s.confirm = Some(Confirm::Delete {
                     id,
@@ -1117,7 +1117,7 @@ pub fn holdings(s: &State, t: &Theme, cx: &Cx<State>) -> El {
     let import = Button::new("Import")
         .icon(&icons::DOWNLOAD)
         .help("Compare a file from your broker with these positions")
-        .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask_for_intake(tx))
+        .on_press(|s: &mut State, tx: &mut Tx| s.ask_for_intake(tx))
         .build(k)
         .key("import-intake");
     let view = SegmentedControl::new(&["Table", "Map"], Some(usize::from(s.holdings_map)))

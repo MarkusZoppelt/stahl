@@ -786,7 +786,7 @@ pub fn copy_button(key: &'static str, markdown: String, t: &Theme) -> El {
         .variant(ButtonVariant::Ghost)
         .icon(&icons::COPY)
         .help("For pasting into notes or an AI assistant")
-        .on_press_tx(move |s: &mut State, tx| s.copy(markdown.clone(), tx))
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| s.copy(markdown.clone(), tx))
         .build(&t.kit)
         .key(key)
 }

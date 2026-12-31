@@ -120,7 +120,7 @@ fn later_button(label: &str, t: &Theme) -> El {
 fn page_button(t: &Theme) -> El {
     Button::new("View Release")
         .icon(&icons::EXTERNAL_LINK)
-        .on_press_tx(|s: &mut State, tx: &mut Tx| s.open_release_page(tx))
+        .on_press(|s: &mut State, tx: &mut Tx| s.open_release_page(tx))
         .build(&t.kit)
         .key("update-page")
 }
@@ -202,7 +202,7 @@ fn saved(path: &Path, t: &Theme) -> Vec<El> {
             later_button("Done", t),
             Button::new("Copy Command")
                 .icon(&icons::COPY)
-                .on_press_tx(move |s: &mut State, tx: &mut Tx| s.copy(command.clone(), tx))
+                .on_press(move |s: &mut State, tx: &mut Tx| s.copy(command.clone(), tx))
                 .build(&t.kit)
                 .key("update-copy"),
         ]),
